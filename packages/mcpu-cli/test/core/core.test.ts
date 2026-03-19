@@ -10,7 +10,16 @@ vi.mock('../../src/core/executor.js', () => ({
   }),
 }));
 
+vi.mock('../../src/commands/exec.js', () => ({
+  executeExec: vi.fn().mockResolvedValue({
+    success: true,
+    output: 'Exec executed',
+    exitCode: 0,
+  }),
+}));
+
 import { executeCommand } from '../../src/core/executor.js';
+import { executeExec } from '../../src/commands/exec.js';
 
 describe('Core - coreExecute', () => {
   beforeEach(() => {
@@ -154,6 +163,44 @@ describe('Core - coreExecute', () => {
         })
       );
     });
+
+    it('should parse exec command with CLI options', async () => {
+      await coreExecute({
+        argv: ['exec', '--file', './script.js', '--timeout', '1234'],
+      });
+
+      expect(executeExec).toHaveBeenCalledWith(
+        {
+          file: './script.js',
+          code: undefined,
+          timeout: 1234,
+        },
+        expect.objectContaining({
+          cwd: undefined,
+        })
+      );
+    });
+
+    it('should use structured exec params without mixing CLI options', async () => {
+      await coreExecute({
+        argv: ['exec', '--file', './ignored.js'],
+        params: {
+          code: 'return 42;',
+          timeout: 2500,
+        },
+      });
+
+      expect(executeExec).toHaveBeenCalledWith(
+        {
+          file: undefined,
+          code: 'return 42;',
+          timeout: 2500,
+        },
+        expect.objectContaining({
+          cwd: undefined,
+        })
+      );
+    });
   });
 
   describe('global options', () => {
@@ -287,6 +334,7 @@ describe('Core - coreExecute', () => {
         expect.any(Object)
       );
     });
+
   });
 
   describe('error handling', () => {

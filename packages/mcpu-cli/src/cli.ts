@@ -168,6 +168,33 @@ const nc = new NixClap({
           process.exit(result.exitCode || 0);
         },
       },
+      exec: {
+        desc: 'Execute code in isolated worker with mcpuMux access',
+        options: {
+          file: {
+            desc: 'Path to JS file to execute',
+            args: '<file string>',
+          },
+          code: {
+            desc: 'Inline JS code to execute',
+            args: '<code string>',
+          },
+          timeout: {
+            desc: 'Execution timeout in ms (default: 30000)',
+            args: '<timeout number>',
+          },
+        },
+        exec: async () => {
+          const result = await coreExecute({ argv: process.argv.slice(2) });
+          if (result.output) {
+            console.log(result.output);
+          }
+          if (!result.success && result.error) {
+            console.error(result.error);
+          }
+          process.exit(result.exitCode || 0);
+        },
+      },
       'add-json': {
         desc: 'Add an MCP server with a JSON config string',
         args: '<name string> <json string>',
@@ -526,6 +553,9 @@ nc.on('post-help', () => {
   console.log();
   console.log('  # Call a tool with YAML from stdin');
   console.log('  $ mcpu call filesystem read_file --stdin <<< \'path: /etc/hosts\'');
+  console.log();
+  console.log('  # Run JavaScript with mcpuMux access');
+  console.log('  $ mcpu exec --file ./script.js');
   console.log();
   console.log(colors.bold('Config Sources (priority order):'));
   console.log('  1. --config flag');

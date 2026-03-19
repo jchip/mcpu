@@ -20,6 +20,7 @@ import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync } from 'fs';
 import { coreExecute, type CoreExecutionOptions } from '../core/core.ts';
+import { ConnectionPool } from '../daemon/connection-pool.ts';
 import type { CommandResult } from '../types/result.ts';
 
 // Get the directory of this module for locating worker
@@ -174,21 +175,34 @@ export async function executeExec(
     stderrOutput += data.toString();
   });
 
+  // Direct CLI has no long-lived host process, so create an exec-scoped pool
+  // to preserve downstream MCP state across multiple mcpuMux calls.
+  let execConnectionPool = options.connectionPool;
+  const ownsConnectionPool = !execConnectionPool;
+  if (!execConnectionPool) {
+    execConnectionPool = new ConnectionPool();
+  }
+
   return new Promise<CommandResult>((resolvePromise) => {
     let resolved = false;
     let timer: NodeJS.Timeout | null = null;
 
-    const cleanup = () => {
+    const cleanup = async () => {
       if (timer) {
         clearTimeout(timer);
         timer = null;
       }
+
+      if (ownsConnectionPool && execConnectionPool) {
+        await execConnectionPool.shutdown();
+        execConnectionPool = undefined;
+      }
     };
 
-    const finish = (result: CommandResult) => {
+    const finish = async (result: CommandResult) => {
       if (resolved) return;
       resolved = true;
-      cleanup();
+      await cleanup();
       resolvePromise(result);
     };
 
@@ -197,7 +211,7 @@ export async function executeExec(
       if ('type' in msg && msg.type === 'done') {
         // Worker finished executing
         if (msg.error) {
-          finish({
+          await finish({
             success: false,
             error: msg.error,
             exitCode: 1,
@@ -213,7 +227,7 @@ export async function executeExec(
             output = JSON.stringify(msg.value);
           }
 
-          finish({
+          await finish({
             success: true,
             output,
             exitCode: 0,
@@ -224,6 +238,7 @@ export async function executeExec(
         try {
           const result = await coreExecute({
             ...options,
+            connectionPool: execConnectionPool,
             argv: msg.argv,
             params: msg.params,
             batch: msg.batch,
@@ -287,7 +302,7 @@ export async function executeExec(
         const errorMsg = stderrOutput
           ? `Worker exited with code ${exitCode}: ${stderrOutput}`
           : `Worker exited with code ${exitCode}`;
-        finish({
+        void finish({
           success: false,
           error: errorMsg,
           exitCode: exitCode || 1,
@@ -297,7 +312,7 @@ export async function executeExec(
 
     // Handle worker errors
     worker.on('error', (err) => {
-      finish({
+      void finish({
         success: false,
         error: `Worker error: ${err.message}`,
         exitCode: 1,
@@ -307,7 +322,7 @@ export async function executeExec(
     // Set timeout
     timer = setTimeout(() => {
       worker.kill('SIGKILL');
-      finish({
+      void finish({
         success: false,
         error: `Execution timed out after ${timeout}ms`,
         exitCode: 124, // Standard timeout exit code

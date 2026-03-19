@@ -165,6 +165,20 @@ function createParserCLI() {
         },
         exec: {
           desc: 'Execute code in isolated worker with mcpuMux access',
+          options: {
+            file: {
+              desc: 'Path to JS file to execute',
+              args: '<file string>',
+            },
+            code: {
+              desc: 'Inline JS code to execute',
+              args: '<code string>',
+            },
+            timeout: {
+              desc: 'Execution timeout in ms (default: 30000)',
+              args: '<timeout number>',
+            },
+          },
         },
       },
     });
@@ -366,6 +380,7 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
         return await executeCommand('reload', {}, globalOptions);
       }
 
+
       case 'batch': {
         // Batch command: batch contains the call map, params contains options (timeout, resp_mode)
         if (!batch || Object.keys(batch).length === 0) {
@@ -401,11 +416,20 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
           };
         }
 
-        // Exec command: params contains file, code, timeout
+        const hasStructuredExecParams = params &&
+          (params.file !== undefined || params.code !== undefined || params.timeout !== undefined);
+
+        // Exec command: params may come from structured callers; direct CLI uses local options
         const execParams: ExecParams = {
-          file: params?.file as string | undefined,
-          code: params?.code as string | undefined,
-          timeout: params?.timeout as number | undefined,
+          file: hasStructuredExecParams
+            ? params?.file as string | undefined
+            : localOpts.file as string | undefined,
+          code: hasStructuredExecParams
+            ? params?.code as string | undefined
+            : localOpts.code as string | undefined,
+          timeout: hasStructuredExecParams
+            ? params?.timeout as number | undefined
+            : (localOpts.timeout !== undefined ? Number(localOpts.timeout) : undefined),
         };
 
         return await executeExec(execParams, {

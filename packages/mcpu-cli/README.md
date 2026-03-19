@@ -514,6 +514,22 @@ mcpu call filesystem read_file --stdin <<< '{"path": "/etc/hosts"}'
 - `--json/--yaml/--raw`: Returns complete MCP response structure with all metadata
 - Follows [MCP specification](https://spec.modelcontextprotocol.io/) for response handling
 
+### `mcpu exec`
+
+Executes JavaScript in an isolated worker with access to `mcpuMux()`.
+
+```bash
+mcpu exec --file ./script.js
+mcpu exec --code 'return await mcpuMux({ argv: ["servers"] })'
+mcpu exec --code 'return "ok"' --timeout 5000
+```
+
+**Options:**
+
+- `--file <file>` - Path to a JavaScript file to execute
+- `--code <code>` - Inline JavaScript to execute
+- `--timeout <ms>` - Execution timeout in milliseconds (default: `30000`)
+
 ## Other File Locations
 
 ### Cache Files:

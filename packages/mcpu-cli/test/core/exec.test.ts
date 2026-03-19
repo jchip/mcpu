@@ -4,7 +4,7 @@ import { join } from 'path';
 import { tmpdir } from 'os';
 import { existsSync } from 'fs';
 import { executeExec, type ExecParams } from '../../src/commands/exec.ts';
-import type { CoreExecutionOptions } from '../../src/core/core.ts';
+import { coreExecute, type CoreExecutionOptions } from '../../src/core/core.ts';
 
 // Mock coreExecute for testing mcpuMux calls from worker
 vi.mock('../../src/core/core.ts', () => ({
@@ -217,6 +217,28 @@ describe('Exec Command', () => {
       expect(output.servers.total).toBe(2);
       expect(output.call1.server).toBe('server1');
       expect(output.call2.server).toBe('server2');
+    });
+
+    it('should reuse one connection pool across mcpuMux calls in a single exec', async () => {
+      const params: ExecParams = {
+        code: `
+          await mcpuMux({ argv: ['servers'] });
+          await mcpuMux({ argv: ['call', 'server1', 'tool1'] });
+          return 'done';
+        `,
+      };
+
+      const result = await executeExec(params, { ...baseOptions, cwd: testDir });
+
+      expect(result.success).toBe(true);
+
+      const mockedCoreExecute = vi.mocked(coreExecute);
+      const poolCalls = mockedCoreExecute.mock.calls
+        .map(([options]) => options.connectionPool)
+        .filter(Boolean);
+
+      expect(poolCalls).toHaveLength(2);
+      expect(poolCalls[0]).toBe(poolCalls[1]);
     });
 
     it('should handle mcpuMux call failures', async () => {
