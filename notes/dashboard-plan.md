@@ -73,6 +73,16 @@ Writers update only their own entry: read the file, change one key, write it bac
 On logout, an entry whose secrets held a `clientSecret` also drops `clientId`, since the ID is useless without its secret.
 `loggedIn` is true when the secrets file holds tokens for that entry. Logout deletes the secrets entry, sets `loggedIn` false, and drops `tokensExpireAt`.
 
+### Write lock
+
+Both files share one lock, so CLI and dashboard writes can't lose each other's changes.
+
+- Path: `$XDG_CONFIG_HOME/mcpu/oauth.lock`, created exclusively (`O_CREAT|O_EXCL`, mode 0600) with content `{"pid":<pid>,"ts":<epoch ms>}`.
+- Hold it only around a read-modify-write of `oauth.json` and/or `oauth-secrets.json`. Never hold it across network calls.
+- If the file exists, it is stale when its pid is not alive or its `ts` is over 30 s old. A stale lock is removed and acquisition retries.
+- Retry every 25 ms for up to 5 s, then fail with an error that names the lock file.
+- Release removes the file only if its content is still ours.
+
 ### OAuth flow (both implementations)
 
 - Discovery: protected resource metadata (RFC 9728) from the server, then authorization server metadata (RFC 8414, falling back to OpenID discovery).
