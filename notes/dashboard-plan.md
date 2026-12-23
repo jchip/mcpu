@@ -43,3 +43,35 @@ CLI counterparts: `mcpu auth --list [--json]` and `mcpu auth --logout <server>`.
 
 The dashboard polls `/api/activity` with `after=lastSeq` about once a second, and the other views on focus or refresh.
 Streaming can replace polling later if it is too slow.
+
+## Config selection
+
+The dashboard is organized around mcpu configs. Picking a config attaches to a daemon running with it, or starts one.
+
+### What a config is
+
+mcpu merges up to 4 files: `--config <file>`, `<dir>/.config/mcpu/config.local.json`, `<dir>/.config/mcpu/config.json`, and the user config `$XDG_CONFIG_HOME/mcpu/config.json`.
+A dashboard **target** is one of:
+
+- `user`: no project, start dir is `$HOME`.
+- `project <dir>`: a directory holding `.config/mcpu/config.json` or `config.local.json`.
+- `file <path>`: an explicit config file, passed as `--config`.
+
+A target's **sources** are the existing files from that list, in priority order, as absolute paths.
+A daemon matches a target when its reported `configSources` equals the target's sources.
+
+### Where targets come from
+
+1. The user config.
+2. Running daemons: each reports `cwd`, `configFile` and `configSources`.
+3. Scanned folders: settable, default `~/dev`, depth 4, skipping `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`.
+4. Recent list: targets opened before, plus ones added by path or file picker.
+
+Dashboard settings (scan folders, recent targets) live in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
+
+### Daemon changes
+
+- `daemon.<ppid>-<pid>.json` and `GET /api/daemon` gain `cwd`, `configFile` (or null) and `configSources` (absolute paths of files actually loaded, highest priority first).
+- `mcpu-daemon` can be started detached by the dashboard for a target: working dir = project dir (or `$HOME` for user), plus `--config <path>` for a file target.
+  Such a daemon outlives the dashboard, and several can run at once, one per target.
+- The dashboard finds the new daemon by polling the daemon files for one whose `configSources` match, with a timeout.
