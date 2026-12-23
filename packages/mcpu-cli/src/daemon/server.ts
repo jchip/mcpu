@@ -290,6 +290,38 @@ export class DaemonServer {
       }, 100);
     });
 
+    // Re-read config files. Changed and HTTP servers reconnect on next use, so they pick up
+    // new config and OAuth tokens from the store.
+    this.app.post('/api/daemon/_reload', async (_req: Request, res: Response) => {
+      try {
+        const before = new Map(this.configs);
+        const result = await executeCommand('reload', {}, {
+          config: this.options.config,
+          verbose: this.options.verbose,
+          connectionPool: this.pool,
+          configs: this.configs,
+          configDiscovery: this.configDiscovery,
+        });
+        if (!result.success) {
+          res.status(500).json(errorResponse('RELOAD_FAILED', result.error || 'Reload failed'));
+          return;
+        }
+
+        const dropped: string[] = [];
+        for (const server of new Set(this.pool.listConnections().map(c => c.server))) {
+          const config = this.configs.get(server);
+          if (!config) continue;
+          if (isHttpConfig(config) || JSON.stringify(config) !== JSON.stringify(before.get(server))) {
+            await this.dropServerConnections(server);
+            dropped.push(server);
+          }
+        }
+        res.json(successResponse({ servers: this.configs.size, dropped }));
+      } catch (error) {
+        res.status(500).json(errorResponse('RELOAD_FAILED', getErrorMessage(error)));
+      }
+    });
+
     // ===== Server Management (Configured Servers) =====
     this.app.get('/api/servers', (_req: Request, res: Response) => {
       const servers = Array.from(this.configs.entries()).map(([name, config]) => {
@@ -714,7 +746,8 @@ export class DaemonServer {
       try {
         // Live connections hold tokens in memory and would save them back on refresh.
         await this.dropServerConnections(serverName);
-        const result = await logout(serverName);
+        const config = this.configs.get(serverName);
+        const result = await logout(serverName, config && 'url' in config ? config.url : undefined);
         res.json(successResponse(result));
       } catch (error) {
         res.status(500).json(errorResponse('DAEMON_ERROR', getErrorMessage(error), { server: serverName }));

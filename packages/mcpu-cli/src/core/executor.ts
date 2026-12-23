@@ -11,7 +11,7 @@ import { isStdioConfig, isUrlConfig, isWebSocketConfig, type CollapseOptionalsCo
 import { fuzzyMatch } from '../utils/fuzzy.ts';
 import { getErrorMessage } from '../utils/error.ts';
 import { resolveContextConfig, injectContext, type ContextValues } from '../utils/context-injection.ts';
-import { getMcpuDataPath, loadOAuthData } from '../oauth-store.ts';
+import { getOAuthSecretsPath, loadOAuthData } from '../oauth-store.ts';
 import { getAuthStatus, logout, type AuthStatus } from '../auth.ts';
 import { recordActivity } from '../daemon/activity.ts';
 
@@ -357,7 +357,14 @@ async function getConnection(
     const info = await pool.getConnection(serverName, config, connId);
     return { connection: info.connection, isPersistent: true, connectionId: info.id };
   } else {
-    const connection = await client.connect(serverName, config);
+    let connection: MCPConnection;
+    try {
+      connection = await client.connect(serverName, config);
+    } catch (error) {
+      recordActivity({ type: 'error', server: serverName, message: getErrorMessage(error) });
+      throw error;
+    }
+    recordActivity({ type: 'connect', server: serverName });
     return { connection, isPersistent: false };
   }
 }
@@ -1350,6 +1357,7 @@ export async function executeCallCommand(
       // Only disconnect if not using persistent connection
       if (!isPersistent) {
         await client.disconnect(connection);
+        recordActivity({ type: 'disconnect', server: serverName });
       }
     }
   } catch (error) {
@@ -1814,7 +1822,7 @@ async function executeAuthCommand(
     };
   }
   if (args.logout) {
-    return executeAuthLogout(server);
+    return executeAuthLogout(server, ctx);
   }
 
   try {
@@ -1867,7 +1875,7 @@ async function executeAuthCommand(
 
     const lines: string[] = [];
     lines.push(`Authentication successful for "${server}"`);
-    lines.push(`Saved OAuth credentials to: ${getMcpuDataPath()}`);
+    lines.push(`Saved OAuth credentials to: ${getOAuthSecretsPath()}`);
     lines.push(`Token updated at: ${saved.updatedAt}`);
     if (saved.scope) {
       lines.push(`Scope: ${saved.scope}`);
@@ -1927,9 +1935,17 @@ async function executeAuthList(ctx: ExecutionContext): Promise<CommandResult> {
   }
 }
 
-async function executeAuthLogout(server: string): Promise<CommandResult> {
+async function executeAuthLogout(server: string, ctx: ExecutionContext): Promise<CommandResult> {
   try {
-    const result = await logout(server);
+    const discovery = new ConfigDiscovery({
+      configFile: ctx.configFile,
+      verbose: ctx.verbose,
+    });
+    await discovery.loadConfigs(ctx.cwd);
+    // Without a configured URL, logout clears every saved entry for the name.
+    const config = discovery.getServer(server);
+    const url = config && isUrlConfig(config) ? config.url : undefined;
+    const result = await logout(server, url);
     if (!result.removed) {
       return {
         success: true,

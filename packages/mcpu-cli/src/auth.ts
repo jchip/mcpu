@@ -1,5 +1,8 @@
 import { discoverOAuthServerInfo, selectClientAuthMethod } from '@modelcontextprotocol/sdk/client/auth.js';
-import { deleteOAuthData, listOAuthData, loadOAuthData, type OAuthServerData } from './oauth-store.ts';
+import {
+  clearOAuthTokens, listOAuthMetadata, loadOAuthData, oauthEntryKey,
+  type OAuthMetadataEntry, type OAuthServerData,
+} from './oauth-store.ts';
 import { isUrlConfig, isWebSocketConfig, type MCPServerConfig } from './types.ts';
 
 /** OAuth state of one HTTP server. Never carries tokens or client secrets. */
@@ -18,36 +21,15 @@ export interface LogoutResult {
   revoked: boolean;
 }
 
-function normalizeUrl(url: string): string {
-  try {
-    return new URL(url).toString();
-  } catch {
-    return url;
-  }
-}
-
-export function toAuthStatus(server: string, url: string, entry?: OAuthServerData): AuthStatus {
-  // Same rule as loadOAuthData: a saved entry for another URL does not count.
-  const matches = entry && (!entry.serverUrl || normalizeUrl(entry.serverUrl) === normalizeUrl(url));
-  const tokens = matches ? entry.tokens : undefined;
-  const status: AuthStatus = { server, url, loggedIn: Boolean(tokens?.access_token) };
-  if (!matches) {
+/** Status from an oauth.json entry; reads no secrets. */
+export function toAuthStatus(server: string, url: string, entry?: OAuthMetadataEntry): AuthStatus {
+  const status: AuthStatus = { server, url, loggedIn: Boolean(entry?.loggedIn) };
+  if (!entry) {
     return status;
   }
-
-  const scope = entry.scope ?? tokens?.scope;
-  if (scope) status.scope = scope;
+  if (entry.scope) status.scope = entry.scope;
   if (entry.updatedAt) status.updatedAt = entry.updatedAt;
-
-  if (entry.tokensExpireAt) {
-    status.expiresAt = entry.tokensExpireAt;
-    return status;
-  }
-  // Older entries: expires_in is relative to the last save, so this may run late.
-  const savedAt = Date.parse(entry.updatedAt);
-  if (tokens?.expires_in !== undefined && !Number.isNaN(savedAt)) {
-    status.expiresAt = new Date(savedAt + tokens.expires_in * 1000).toISOString();
-  }
+  if (entry.loggedIn && entry.tokensExpireAt) status.expiresAt = entry.tokensExpireAt;
   return status;
 }
 
@@ -56,12 +38,12 @@ export async function getAuthStatus(
   configs: Map<string, MCPServerConfig>,
   only?: string
 ): Promise<AuthStatus[]> {
-  const saved = await listOAuthData();
+  const saved = await listOAuthMetadata();
   const result: AuthStatus[] = [];
   for (const [name, config] of configs) {
     if (only !== undefined && name !== only) continue;
     if (!isUrlConfig(config) || isWebSocketConfig(config)) continue;
-    result.push(toAuthStatus(name, config.url, saved[name]));
+    result.push(toAuthStatus(name, config.url, saved[oauthEntryKey(name, config.url)]));
   }
   return result;
 }
@@ -134,14 +116,22 @@ export async function revokeTokens(entry: OAuthServerData): Promise<boolean> {
   }
 }
 
-/** Revoke tokens when possible, then always delete the saved entry. */
-export async function logout(server: string): Promise<LogoutResult> {
-  const entry = await loadOAuthData(server);
-  if (!entry) {
-    return { server, removed: false, revoked: false };
-  }
+/**
+ * Revoke tokens when possible, then always clear them from the store.
+ * Without a URL, clears every saved entry for the server name.
+ */
+export async function logout(server: string, url?: string): Promise<LogoutResult> {
+  const urls = url !== undefined
+    ? [url]
+    : Object.values(await listOAuthMetadata()).filter(e => e.server === server).map(e => e.serverUrl);
 
-  const revoked = await revokeTokens(entry);
-  const removed = await deleteOAuthData(server);
+  let removed = false;
+  let revoked = false;
+  for (const serverUrl of urls) {
+    const entry = await loadOAuthData(server, serverUrl);
+    if (!entry) continue;
+    if (await revokeTokens(entry)) revoked = true;
+    if (await clearOAuthTokens(server, serverUrl)) removed = true;
+  }
   return { server, removed, revoked };
 }

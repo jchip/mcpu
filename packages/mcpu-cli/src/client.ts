@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { loadOAuthData, saveOAuthData, type OAuthServerData } from './oauth-store.ts';
 import { recordActivity } from './daemon/activity.ts';
+import { getErrorMessage } from './utils/error.ts';
 
 /**
  * Recursively remove additionalProperties: false from a JSON schema
@@ -781,11 +782,19 @@ export class MCPClient {
     config: MCPServerConfig,
     fn: (connection: MCPConnection) => Promise<T>
   ): Promise<T> {
-    const connection = await this.connect(serverName, config);
+    let connection: MCPConnection;
+    try {
+      connection = await this.connect(serverName, config);
+    } catch (error) {
+      recordActivity({ type: 'error', server: serverName, message: getErrorMessage(error) });
+      throw error;
+    }
+    recordActivity({ type: 'connect', server: serverName });
     try {
       return await fn(connection);
     } finally {
       await this.disconnect(connection);
+      recordActivity({ type: 'disconnect', server: serverName });
     }
   }
 }

@@ -1,23 +1,47 @@
-import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+/**
+ * OAuth store shared with the mcpu dashboard (see notes/dashboard-plan.md).
+ * Secrets live in oauth-secrets.json, non-secret state in oauth.json; both owner-only.
+ */
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { writeFileAtomic } from './utils/atomic-write.ts';
 
+export type TokenEndpointAuthMethod = 'client_secret_basic' | 'client_secret_post' | 'none';
+
+/** One server's OAuth state as the client flow uses it, assembled from both files. */
 export interface OAuthServerData {
-  serverUrl?: string;
+  serverUrl: string;
   clientInformation?: OAuthClientInformationMixed;
   tokens?: OAuthTokens;
   redirectUri?: string;
   scope?: string;
-  tokenEndpointAuthMethod?: 'client_secret_basic' | 'client_secret_post' | 'none';
+  tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
   // Absolute access token expiry, fixed when the tokens were issued.
   tokensExpireAt?: string;
   updatedAt: string;
 }
 
-interface McpuDataFile {
-  oauth?: Record<string, OAuthServerData>;
+/** Non-secret entry in oauth.json. */
+export interface OAuthMetadataEntry {
+  server: string;
+  serverUrl: string;
+  issuer?: string;
+  clientId?: string;
+  clientIdIssuedAt?: number;
+  redirectUri?: string;
+  scope?: string;
+  tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
+  loggedIn: boolean;
+  tokensExpireAt?: string;
+  updatedAt: string;
+}
+
+/** Entry in oauth-secrets.json. Tokens use OAuth wire names, without the SDK's issuer stamp. */
+export interface OAuthSecretEntry {
+  tokens: OAuthTokens;
+  clientSecret?: string;
 }
 
 export function getMcpuConfigDir(): string {
@@ -25,82 +49,171 @@ export function getMcpuConfigDir(): string {
   return join(configHome, 'mcpu');
 }
 
-export function getMcpuDataPath(): string {
-  return join(getMcpuConfigDir(), 'data.json');
+export function getOAuthMetadataPath(): string {
+  return join(getMcpuConfigDir(), 'oauth.json');
 }
 
-async function readDataFile(): Promise<McpuDataFile> {
-  const path = getMcpuDataPath();
-  if (!existsSync(path)) {
-    return {};
+export function getOAuthSecretsPath(): string {
+  return join(getMcpuConfigDir(), 'oauth-secrets.json');
+}
+
+export function normalizeServerUrl(url: string): string {
+  try {
+    return new URL(url).toString();
+  } catch {
+    return url;
+  }
+}
+
+/** Key of a server in both files: `<serverName>@<normalizedUrl>`. */
+export function oauthEntryKey(server: string, serverUrl: string): string {
+  return `${server}@${normalizeServerUrl(serverUrl)}`;
+}
+
+async function readJson(path: string, ownerOnly: boolean): Promise<Record<string, unknown> | undefined> {
+  let content: string;
+  try {
+    if (ownerOnly && process.platform !== 'win32') {
+      const { mode } = await stat(path);
+      if (mode & 0o077) {
+        throw new Error(`${path} is readable by other users. Run: chmod 600 ${path}`);
+      }
+    }
+    content = await readFile(path, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
   }
 
   try {
-    const content = await readFile(path, 'utf-8');
     const parsed = JSON.parse(content);
-    if (parsed && typeof parsed === 'object') {
-      return parsed as McpuDataFile;
-    }
+    return parsed && typeof parsed === 'object' ? parsed : undefined;
   } catch {
-    // Ignore malformed file and treat as empty
+    // A malformed file reads as empty.
+    return undefined;
   }
-
-  return {};
 }
 
-async function writeDataFile(data: McpuDataFile): Promise<void> {
-  const dir = getMcpuConfigDir();
-  if (!existsSync(dir)) {
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-  }
-  // File holds OAuth tokens, so keep it owner-only.
-  const path = getMcpuDataPath();
-  await writeFile(path, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
-  await chmod(path, 0o600);
+function sectionOf<T>(file: Record<string, unknown> | undefined, name: string): Record<string, T> {
+  const section = file?.[name];
+  return section && typeof section === 'object' ? section as Record<string, T> : {};
 }
 
-export async function loadOAuthData(serverName: string, serverUrl?: string): Promise<OAuthServerData | undefined> {
-  const data = await readDataFile();
-  const oauth = data.oauth?.[serverName];
-  if (!oauth) {
+/** All oauth.json entries by key. Never reads secrets. */
+export async function listOAuthMetadata(): Promise<Record<string, OAuthMetadataEntry>> {
+  return sectionOf<OAuthMetadataEntry>(await readJson(getOAuthMetadataPath(), false), 'servers');
+}
+
+async function readSecrets(): Promise<Record<string, OAuthSecretEntry>> {
+  return sectionOf<OAuthSecretEntry>(await readJson(getOAuthSecretsPath(), true), 'entries');
+}
+
+async function writeMetadata(servers: Record<string, OAuthMetadataEntry>): Promise<void> {
+  await writeFileAtomic(getOAuthMetadataPath(), JSON.stringify({ version: 1, servers }, null, 2) + '\n');
+}
+
+async function writeSecrets(entries: Record<string, OAuthSecretEntry>): Promise<void> {
+  await writeFileAtomic(getOAuthSecretsPath(), JSON.stringify({ version: 1, entries }, null, 2) + '\n');
+}
+
+function dropUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
+export async function loadOAuthData(serverName: string, serverUrl: string): Promise<OAuthServerData | undefined> {
+  const key = oauthEntryKey(serverName, serverUrl);
+  const meta = (await listOAuthMetadata())[key];
+  const secret = (await readSecrets())[key];
+  if (!meta && !secret) {
     return undefined;
   }
 
-  if (serverUrl && oauth.serverUrl && oauth.serverUrl !== serverUrl) {
-    return undefined;
-  }
-
-  return oauth;
-}
-
-export async function saveOAuthData(serverName: string, oauthData: Omit<OAuthServerData, 'updatedAt'>): Promise<string> {
-  const data = await readDataFile();
-  if (!data.oauth) {
-    data.oauth = {};
-  }
-
-  data.oauth[serverName] = {
-    ...oauthData,
-    updatedAt: new Date().toISOString(),
+  // The SDK binds client info and tokens to the authorization server via `issuer`.
+  const issuer = meta?.issuer;
+  const data: OAuthServerData = {
+    serverUrl: meta?.serverUrl ?? normalizeServerUrl(serverUrl),
+    updatedAt: meta?.updatedAt ?? new Date(0).toISOString(),
   };
-
-  await writeDataFile(data);
-  return getMcpuDataPath();
+  if (meta?.redirectUri) data.redirectUri = meta.redirectUri;
+  if (meta?.scope) data.scope = meta.scope;
+  if (meta?.tokenEndpointAuthMethod) data.tokenEndpointAuthMethod = meta.tokenEndpointAuthMethod;
+  if (meta?.clientId) {
+    data.clientInformation = dropUndefined({
+      client_id: meta.clientId,
+      client_secret: secret?.clientSecret,
+      client_id_issued_at: meta.clientIdIssuedAt,
+      token_endpoint_auth_method: meta.tokenEndpointAuthMethod,
+      issuer,
+    }) as OAuthClientInformationMixed;
+  }
+  if (secret?.tokens) {
+    data.tokens = issuer ? { ...secret.tokens, issuer } : secret.tokens;
+    if (meta?.tokensExpireAt) data.tokensExpireAt = meta.tokensExpireAt;
+  }
+  return data;
 }
 
-export async function listOAuthData(): Promise<Record<string, OAuthServerData>> {
-  const data = await readDataFile();
-  return data.oauth ?? {};
+/** Save one server's state: secrets first, then its oauth.json entry. Returns the secrets path. */
+export async function saveOAuthData(serverName: string, data: Omit<OAuthServerData, 'updatedAt'>): Promise<string> {
+  const key = oauthEntryKey(serverName, data.serverUrl);
+  const { tokens, clientInformation: client } = data;
+
+  const entries = await readSecrets();
+  if (tokens) {
+    const wireTokens = { ...tokens };
+    delete wireTokens.issuer;
+    entries[key] = dropUndefined({ tokens: wireTokens, clientSecret: client?.client_secret });
+    await writeSecrets(entries);
+  }
+  const loggedIn = Boolean(entries[key]?.tokens);
+
+  const servers = await listOAuthMetadata();
+  const prev = servers[key];
+  const clientMethod = (client as { token_endpoint_auth_method?: TokenEndpointAuthMethod } | undefined)
+    ?.token_endpoint_auth_method;
+  servers[key] = dropUndefined({
+    server: serverName,
+    serverUrl: normalizeServerUrl(data.serverUrl),
+    issuer: tokens?.issuer ?? client?.issuer ?? prev?.issuer,
+    clientId: client?.client_id,
+    clientIdIssuedAt: client?.client_id_issued_at,
+    redirectUri: data.redirectUri,
+    scope: data.scope ?? tokens?.scope,
+    tokenEndpointAuthMethod: clientMethod ?? data.tokenEndpointAuthMethod,
+    loggedIn,
+    tokensExpireAt: tokens ? data.tokensExpireAt : (loggedIn ? prev?.tokensExpireAt : undefined),
+    updatedAt: new Date().toISOString(),
+  });
+  await writeMetadata(servers);
+  return getOAuthSecretsPath();
 }
 
-/** Remove a server's saved OAuth entry. Returns false when there was none. */
-export async function deleteOAuthData(serverName: string): Promise<boolean> {
-  const data = await readDataFile();
-  if (!data.oauth?.[serverName]) {
-    return false;
+/**
+ * Logout: delete the secrets entry, set loggedIn false and drop tokensExpireAt.
+ * Returns false when there were no tokens to clear.
+ */
+export async function clearOAuthTokens(serverName: string, serverUrl: string): Promise<boolean> {
+  const key = oauthEntryKey(serverName, serverUrl);
+  const entries = await readSecrets();
+  const secret = entries[key];
+  if (secret) {
+    delete entries[key];
+    await writeSecrets(entries);
   }
 
-  delete data.oauth[serverName];
-  await writeDataFile(data);
-  return true;
+  const servers = await listOAuthMetadata();
+  const meta = servers[key];
+  if (meta) {
+    const next: OAuthMetadataEntry = { ...meta, loggedIn: false, updatedAt: new Date().toISOString() };
+    delete next.tokensExpireAt;
+    // A registration can't be reused once its client secret is gone.
+    if (secret?.clientSecret) {
+      delete next.clientId;
+      delete next.clientIdIssuedAt;
+      delete next.tokenEndpointAuthMethod;
+    }
+    servers[key] = next;
+    await writeMetadata(servers);
+  }
+  return Boolean(secret?.tokens || meta?.loggedIn);
 }

@@ -1013,7 +1013,45 @@ describe('Daemon Server', () => {
 
       expect(response.body.data).toEqual({ server: 'remote', removed: true, revoked: false });
       expect(pool.disconnect).toHaveBeenCalledWith('remote', '2');
-      expect(authMocks.logout).toHaveBeenCalledWith('remote');
+      expect(authMocks.logout).toHaveBeenCalledWith('remote', 'https://mcp.example.test/mcp');
+    });
+  });
+
+  describe('POST /api/daemon/_reload', () => {
+    it('reloads config and drops connections of changed and HTTP servers only', async () => {
+      const configs = (daemonServer as any).configs as Map<string, MCPServerConfig>;
+      configs.clear();
+      configs.set('testServer', { command: 'test-command', args: ['--arg1'] });
+      configs.set('anotherServer', { command: 'old-command', args: [] });
+      configs.set('remote', { type: 'http', url: 'https://mcp.example.test/mcp' });
+      const discovery = (daemonServer as any).configDiscovery;
+      const { ConfigDiscovery } = await import('../../src/config.js');
+      vi.mocked(ConfigDiscovery).mockImplementationOnce(() => ({
+        ...discovery,
+        loadConfigs: vi.fn().mockResolvedValue(new Map<string, MCPServerConfig>([
+          ['testServer', { command: 'test-command', args: ['--arg1'] }],
+          ['anotherServer', { command: 'another-command', args: [] }],
+          ['remote', { type: 'http', url: 'https://mcp.example.test/mcp' }],
+        ])),
+      }) as any);
+      pool.listConnections.mockReturnValue([
+        { id: 1, server: 'testServer' }, { id: 2, server: 'anotherServer' }, { id: 3, server: 'remote' },
+      ]);
+      pool.listServerConnections.mockImplementation((server: string) => [{ id: 0, server, connId: undefined }]);
+
+      const response = await request(app).post('/api/daemon/_reload').expect(200);
+
+      expect(response.body.data).toEqual({ servers: 3, dropped: ['anotherServer', 'remote'] });
+      expect(configs.get('anotherServer')).toEqual({ command: 'another-command', args: [] });
+      expect(pool.disconnect).toHaveBeenCalledWith('anotherServer', undefined);
+      expect(pool.disconnect).toHaveBeenCalledWith('remote', undefined);
+      expect(pool.disconnect).not.toHaveBeenCalledWith('testServer', expect.anything());
+    });
+
+    it('reports a failed reload', async () => {
+      authMocks.executeCommand.mockResolvedValueOnce({ success: false, error: 'bad config', exitCode: 1 });
+      const response = await request(app).post('/api/daemon/_reload').expect(500);
+      expect(response.body.error).toMatchObject({ code: 'RELOAD_FAILED', message: 'bad config' });
     });
   });
 

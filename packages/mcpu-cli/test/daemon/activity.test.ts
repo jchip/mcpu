@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest';
-import { ActivityLog, ACTIVITY_CAPACITY } from '../../src/daemon/activity.ts';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  ActivityLog, ACTIVITY_CAPACITY, activityLog, appendActivityFile, getActivityLogPath, recordActivity,
+} from '../../src/daemon/activity.ts';
 
 function fill(log: ActivityLog, count: number) {
   for (let i = 0; i < count; i++) {
@@ -56,5 +61,62 @@ describe('ActivityLog', () => {
     const log = new ActivityLog();
     fill(log, 3);
     expect(log.list({ limit: 0 }).events.map(e => e.seq)).toEqual([3]);
+  });
+});
+
+describe('activity file', () => {
+  let stateDir: string;
+  let originalState: string | undefined;
+
+  beforeEach(() => {
+    stateDir = mkdtempSync(join(tmpdir(), 'mcpu-activity-'));
+    originalState = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = stateDir;
+  });
+
+  afterEach(() => {
+    process.env.XDG_STATE_HOME = originalState;
+    rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  const readLines = (path = getActivityLogPath()) =>
+    readFileSync(path, 'utf-8').trim().split('\n').map(line => JSON.parse(line));
+
+  it('lives under XDG_STATE_HOME/mcpu', () => {
+    expect(getActivityLogPath()).toBe(join(stateDir, 'mcpu', 'activity.jsonl'));
+  });
+
+  it('recordActivity appends a JSON line and keeps the in-memory event', () => {
+    const { lastSeq } = activityLog.list();
+    recordActivity({ type: 'call', server: 's', tool: 't', connectionId: 4, durationMs: 12, ok: true });
+    recordActivity({ type: 'stderr', server: 's', message: 'hello' });
+
+    expect(readLines()).toEqual([
+      { ts: expect.any(Number), pid: process.pid, cwd: process.cwd(), type: 'call', server: 's', tool: 't', durationMs: 12, ok: true },
+      { ts: expect.any(Number), pid: process.pid, cwd: process.cwd(), type: 'stderr', server: 's', message: 'hello' },
+    ]);
+    expect(activityLog.list({ after: lastSeq }).events).toHaveLength(2);
+    expect((statSync(getActivityLogPath()).mode & 0o777)).toBe(0o600);
+  });
+
+  it('rotates to activity.1.jsonl once the file reaches the size limit', () => {
+    const event = { seq: 1, ts: 1, type: 'connect' as const, server: 's' };
+    appendActivityFile(event, 1000);
+    appendActivityFile({ ...event, server: 'x'.repeat(1000) }, 1000);
+    appendActivityFile({ ...event, server: 'after' }, 1000);
+
+    const rotated = join(stateDir, 'mcpu', 'activity.1.jsonl');
+    expect(readLines(rotated).map(e => e.server)).toEqual(['s', 'x'.repeat(1000)]);
+    expect(readLines().map(e => e.server)).toEqual(['after']);
+  });
+
+  it('never throws when the log cannot be written', () => {
+    // A file where the state directory should be makes mkdir fail.
+    const blocked = join(stateDir, 'blocked');
+    writeFileSync(blocked, '');
+    process.env.XDG_STATE_HOME = blocked;
+
+    expect(() => recordActivity({ type: 'error', server: 's', message: 'boom' })).not.toThrow();
+    expect(existsSync(join(blocked, 'mcpu'))).toBe(false);
   });
 });
