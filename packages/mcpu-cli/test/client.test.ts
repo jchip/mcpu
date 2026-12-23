@@ -88,6 +88,14 @@ describe('MCPClient', () => {
       expect(connection.transport).toBeDefined();
     });
 
+    it('raises the stdio message size cap to 100 MB', async () => {
+      const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
+
+      await client.connect('fs', { command: 'node', args: ['server.js'] });
+
+      expect(vi.mocked(StdioClientTransport).mock.calls[0][0]).toMatchObject({ maxBufferSize: 100 * 1024 * 1024 });
+    });
+
     it('should pass environment variables to the transport', async () => {
       const config: MCPServerConfig = {
         command: 'uvx',

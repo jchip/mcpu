@@ -76,6 +76,8 @@ export interface MCPConnection {
 }
 
 const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
+// The SDK caps one stdio message at 10 MB; large screenshots need more.
+const STDIO_MAX_MESSAGE_BYTES = 100 * 1024 * 1024;
 // Hosted client ID metadata document; its redirect_uris must list DEFAULT_REDIRECT_URI.
 const MCPU_CLIENT_METADATA_URL = 'https://mcpu.pages.dev/oauth/client.json';
 const DEFAULT_REDIRECT_URI = 'http://127.0.0.1:47613/callback';
@@ -556,6 +558,7 @@ export class MCPClient {
           ...(config.env || {}), // Override with custom env from config
         },
         stderr: 'pipe',  // Capture stderr for buffering
+        maxBufferSize: STDIO_MAX_MESSAGE_BYTES,
       });
     }
 
