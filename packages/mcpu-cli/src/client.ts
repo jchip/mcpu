@@ -131,8 +131,12 @@ class OAuthAuthFlow implements OAuthClientProvider {
       redirect_uris: [this.redirectUri],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
-      scope: oauthConfig?.scope || persistedData?.scope || 'mcp:tools',
     };
+    // No default scope: the SDK falls back to what the server advertises.
+    const scope = oauthConfig?.scope || persistedData?.scope;
+    if (scope) {
+      this.metadata.scope = scope;
+    }
 
     const tokenEndpointAuthMethod = oauthConfig?.tokenEndpointAuthMethod || persistedData?.tokenEndpointAuthMethod;
     if (tokenEndpointAuthMethod) {
