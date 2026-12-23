@@ -1,0 +1,239 @@
+//! Tool browser: pick a server and a tool, fill a form generated from its schema, run it.
+
+use rune::{Color, El, ScrollSpec, col, el, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, TextArea, TextInput};
+
+use super::{choice, hint, load_error, mono, muted};
+use crate::api::{ApiError, Tool};
+use crate::form::{Field, FieldKind, Form, value_text};
+use crate::state::State;
+
+pub fn view(s: &State, k: &Kit) -> El {
+    if s.port.is_none() {
+        return muted(k, "Pick a daemon to browse its tools.");
+    }
+    row()
+        .key("tools-view")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(12.0)
+        .child(server_list(s, k))
+        .child(tool_list(s, k))
+        .child(detail(s, k))
+}
+
+fn pane(k: &Kit, key: &str, width: Option<f32>) -> El {
+    let p = col()
+        .key(key.to_owned())
+        .h_full()
+        .min_h(0.0)
+        .padding(8.0)
+        .gap(2.0)
+        .radius(k.radius.lg)
+        .fill(k.c.layer_01)
+        .border(1.0, k.c.border_muted)
+        .scroll(ScrollSpec { stick_bottom: false });
+    match width {
+        Some(w) => p.w(w),
+        None => p.grow(1.0).min_w(0.0),
+    }
+}
+
+fn list_item(k: &Kit, key: String, label: &str, selected: bool) -> El {
+    let c = &k.c;
+    row()
+        .key(key)
+        .role("option")
+        .label(label.to_owned())
+        .checked(selected)
+        .focusable(true)
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .radius(k.radius.md)
+        .items_center()
+        .fill(if selected { c.layer_03 } else { Color::TRANSPARENT })
+        .hover_fill(if selected { c.layer_03 } else { c.hover })
+        .child(text(label.to_owned()).font(k.ty.ui).color(if selected { c.text_base } else { c.text_muted }).shrink().truncate())
+}
+
+fn server_list(s: &State, k: &Kit) -> El {
+    let mut p = pane(k, "tool-servers", Some(170.0)).child(hint(k, "SERVERS").px(8.0).pb(4.0));
+    match &s.servers {
+        None => p = p.child(muted(k, "Loading…")),
+        Some(Err(e)) => p = p.child(load_error(k, "Servers", e)),
+        Some(Ok(list)) => {
+            for server in list {
+                let name = server.name.clone();
+                let selected = s.tool_server.as_deref() == Some(name.as_str());
+                p = p.child(
+                    list_item(k, format!("tool-server-{name}"), &server.name, selected).on_press(move |s: &mut State| s.refresh_tools(name.clone())),
+                );
+            }
+        }
+    }
+    p
+}
+
+fn tool_list(s: &State, k: &Kit) -> El {
+    let mut p = pane(k, "tool-list", Some(220.0)).child(hint(k, "TOOLS").px(8.0).pb(4.0));
+    let Some(server) = &s.tool_server else {
+        return p.child(hint(k, "Pick a server.").px(8.0));
+    };
+    match &s.tools {
+        None => p.child(muted(k, "Loading…").px(8.0)),
+        Some(Err(ApiError::Daemon { code, .. })) if code == "NOT_CONNECTED" => {
+            let name = server.clone();
+            let button = Button::new(if s.connecting { "Connecting…" } else { "Connect" })
+                .variant(if s.connecting { ButtonVariant::Loading } else { ButtonVariant::Contrast })
+                .disabled(s.connecting)
+                .control_size(ControlSize::Small)
+                .on_press(move |s: &mut State| s.connect(name.clone()))
+                .build(k)
+                .key("connect");
+            p.child(col().px(8.0).gap(8.0).child(hint(k, format!("{server} is not connected."))).child(button.self_start()))
+        }
+        Some(Err(e)) => p.child(load_error(k, "Tools", e)),
+        Some(Ok(tools)) if tools.is_empty() => p.child(hint(k, "No tools.").px(8.0)),
+        Some(Ok(tools)) => {
+            for (i, tool) in tools.iter().enumerate() {
+                p = p.child(list_item(k, format!("tool-{}", tool.name), &tool.name, s.tool == Some(i)).on_press(move |s: &mut State| s.select_tool(i)));
+            }
+            p
+        }
+    }
+}
+
+fn detail(s: &State, k: &Kit) -> El {
+    let c = &k.c;
+    let mut p = pane(k, "tool-detail", None).padding(16.0).gap(10.0);
+    let (Some(tool), Some(form)) = (s.selected_tool(), &s.form) else {
+        return p.child(hint(k, "Pick a tool to see its schema and run it."));
+    };
+    p = p.child(text(tool.name.clone()).font(k.ty.body_medium).color(c.text_base));
+    if let Some(desc) = &tool.description {
+        p = p.child(text(desc.clone()).font(k.ty.ui).color(c.text_muted).wrap());
+    }
+    p = p.child(form_view(s, k, tool, form));
+
+    let mut actions = row().gap(8.0).items_center().child(
+        Button::new(if s.running { "Running…" } else { "Run" })
+            .variant(if s.running { ButtonVariant::Loading } else { ButtonVariant::Submit })
+            .disabled(s.running)
+            .control_size(ControlSize::Small)
+            .on_press(|s: &mut State| s.execute())
+            .build(k)
+            .key("run"),
+    );
+    if form.supported {
+        actions = actions.child(
+            Button::new(if form.raw { "Use form" } else { "Edit as JSON" })
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .on_press(|s: &mut State| {
+                    if let Some(f) = &mut s.form {
+                        f.toggle_raw();
+                    }
+                })
+                .build(k)
+                .key("toggle-json"),
+        );
+    }
+    p = p.child(actions);
+
+    match &s.result {
+        None => {}
+        Some(Err(msg)) => p = p.child(Callout::danger().title("Run failed").description(msg.clone()).build(k).key("result-error")),
+        Some(Ok(value)) => {
+            let is_error = value.get("isError").and_then(|v| v.as_bool()) == Some(true);
+            p = p
+                .child(hint(k, if is_error { "RESULT (tool reported an error)" } else { "RESULT" }))
+                .child(code_box(k, "result", serde_json::to_string_pretty(value).unwrap_or_default()));
+        }
+    }
+    p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default()))
+}
+
+fn code_box(k: &Kit, key: &str, body: String) -> El {
+    col().key(key.to_owned()).w_full().padding(10.0).radius(k.radius.md).fill(k.c.layer_02).child(mono(k, body))
+}
+
+fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
+    let mut out = col().key("form").w_full().gap(10.0);
+    if form.raw {
+        if !form.supported {
+            out = out.child(hint(k, "This schema has nested values, so parameters are edited as JSON."));
+        }
+        return out.child(
+            TextArea::new(&form.json)
+                .label("Parameters (JSON)")
+                .rows(6)
+                .return_inserts_newline(true)
+                .on_edit_opt(|s: &mut State| s.form.as_mut().map(|f| &mut f.json))
+                .build(k)
+                .key("params-json"),
+        );
+    }
+    if form.fields.is_empty() {
+        return out.child(hint(k, "This tool takes no parameters."));
+    }
+    for (i, field) in form.fields.iter().enumerate() {
+        out = out.child(field_view(k, i, field));
+    }
+    out
+}
+
+fn field_view(k: &Kit, i: usize, f: &Field) -> El {
+    let c = &k.c;
+    let kind = match &f.kind {
+        FieldKind::Text => "string",
+        FieldKind::Number => "number",
+        FieldKind::Integer => "integer",
+        FieldKind::Bool => "boolean",
+        FieldKind::Enum(_) => "enum",
+    };
+    let label = row()
+        .gap(6.0)
+        .items_center()
+        .child(text(f.name.clone()).font(k.ty.ui_medium).color(c.text_base))
+        .child(text(if f.required { format!("{kind} · required") } else { kind.to_owned() }).font(k.ty.small).color(c.text_faint));
+    let mut col = col().key(format!("field-{}", f.name)).w_full().gap(4.0).child(label);
+    if let Some(desc) = &f.description {
+        col = col.child(hint(k, desc.clone()));
+    }
+    let input = match &f.kind {
+        FieldKind::Text | FieldKind::Number | FieldKind::Integer => TextInput::new(&f.edit)
+            .label(f.name.clone())
+            .placeholder(kind)
+            .on_edit_opt(move |s: &mut State| s.form.as_mut().and_then(|f| f.fields.get_mut(i)).map(|f| &mut f.edit))
+            .build(k)
+            .key(format!("input-{}", f.name)),
+        FieldKind::Bool => Checkbox::new(f.on.unwrap_or(false))
+            .label(if f.on.is_none() { "unset".to_owned() } else { f.on.unwrap_or(false).to_string() })
+            .on_toggle(move |s: &mut State| {
+                if let Some(field) = s.form.as_mut().and_then(|f| f.fields.get_mut(i)) {
+                    field.on = Some(!field.on.unwrap_or(false));
+                }
+            })
+            .build(k)
+            .key(format!("input-{}", f.name)),
+        FieldKind::Enum(values) => {
+            let mut r = row().gap(6.0).key(format!("input-{}", f.name));
+            for (j, v) in values.iter().enumerate() {
+                let on = f.choice == Some(j);
+                r = r.child(
+                    choice(&value_text(v), on)
+                        .on_press(move |s: &mut State| {
+                            if let Some(field) = s.form.as_mut().and_then(|f| f.fields.get_mut(i)) {
+                                field.choice = if field.choice == Some(j) { None } else { Some(j) };
+                            }
+                        })
+                        .build(k),
+                );
+            }
+            r
+        }
+    };
+    col.child(input).child(el())
+}

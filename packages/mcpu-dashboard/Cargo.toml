@@ -1,0 +1,16 @@
+[package]
+name = "mcpu-dashboard"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Desktop dashboard for the mcpu daemon"
+publish = false
+
+[dependencies]
+# Rune is pre-release: pin one dev-branch rev for every Rune crate.
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", default-features = false }
+rune-http = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+libc = "0.2"
