@@ -8,6 +8,9 @@ import { type Logger } from './logger.ts';
 import { formatMcpResponse, autoSaveResponse } from '../formatters.ts';
 import type { CommandResult } from '../types/result.ts';
 import { getErrorMessage } from '../utils/error.ts';
+import { executeCommand } from '../core/executor.ts';
+import { getAuthStatus, logout } from '../auth.ts';
+import { activityLog, recordActivity } from './activity.ts';
 
 /**
  * Standard response envelope for success
@@ -630,11 +633,26 @@ export class DaemonServer {
         }
 
         const timeout = config.requestTimeout ?? DEFAULT_REQUEST_TIMEOUT_MS;
-        const result = await connection.client.callTool(
-          { name: toolName, arguments: params },
-          undefined,
-          { timeout }
-        );
+        const connectionId = this.pool.getConnectionByServer(serverName)?.id;
+        const startedAt = Date.now();
+        let result;
+        try {
+          result = await connection.client.callTool(
+            { name: toolName, arguments: params },
+            undefined,
+            { timeout }
+          );
+        } catch (error) {
+          recordActivity({
+            type: 'error', server: serverName, tool: toolName, connectionId,
+            durationMs: Date.now() - startedAt, ok: false, message: getErrorMessage(error),
+          });
+          throw error;
+        }
+        recordActivity({
+          type: 'call', server: serverName, tool: toolName, connectionId,
+          durationMs: Date.now() - startedAt, ok: !result?.isError,
+        });
         res.json(successResponse({
           tool: toolName,
           server: serverName,
@@ -648,6 +666,81 @@ export class DaemonServer {
           { server: req.params.server, tool: req.params.tool }
         ));
       }
+    });
+
+    // ===== OAuth =====
+    this.app.get('/api/auth', async (_req: Request, res: Response) => {
+      try {
+        const items = await getAuthStatus(this.configs);
+        res.json(successResponse(items, { count: items.length }));
+      } catch (error) {
+        res.status(500).json(errorResponse('DAEMON_ERROR', getErrorMessage(error)));
+      }
+    });
+
+    this.app.post('/api/auth/:server/_login', async (req: Request, res: Response) => {
+      const serverName = req.params.server;
+      try {
+        const config = this.configs.get(serverName);
+        if (!config) {
+          res.status(404).json(errorResponse(
+            'SERVER_NOT_FOUND',
+            `Server '${serverName}' not found in configuration`,
+            { server: serverName }
+          ));
+          return;
+        }
+
+        // Same code path as `mcpu auth <server>`.
+        const result = await executeCommand('auth', { server: serverName }, {
+          config: this.options.config,
+          verbose: this.options.verbose,
+        });
+        if (!result.success) {
+          res.status(500).json(errorResponse('AUTH_FAILED', result.error || 'Login failed', { server: serverName }));
+          return;
+        }
+
+        await this.dropServerConnections(serverName);
+        const [status] = await getAuthStatus(this.configs, serverName);
+        res.json(successResponse(status));
+      } catch (error) {
+        res.status(500).json(errorResponse('AUTH_FAILED', getErrorMessage(error), { server: serverName }));
+      }
+    });
+
+    this.app.post('/api/auth/:server/_logout', async (req: Request, res: Response) => {
+      const serverName = req.params.server;
+      try {
+        // Live connections hold tokens in memory and would save them back on refresh.
+        await this.dropServerConnections(serverName);
+        const result = await logout(serverName);
+        res.json(successResponse(result));
+      } catch (error) {
+        res.status(500).json(errorResponse('DAEMON_ERROR', getErrorMessage(error), { server: serverName }));
+      }
+    });
+
+    // ===== Activity =====
+    this.app.get('/api/activity', (req: Request, res: Response) => {
+      const parseIntParam = (value: unknown): number | undefined | null => {
+        if (value === undefined || value === '') return undefined;
+        const n = Number(value);
+        return Number.isInteger(n) && n >= 0 ? n : null;
+      };
+      const after = parseIntParam(req.query.after);
+      const limit = parseIntParam(req.query.limit);
+      if (after === null || limit === null) {
+        res.status(400).json(errorResponse(
+          'INVALID_FORMAT',
+          'after and limit must be non-negative integers',
+          { after: req.query.after, limit: req.query.limit }
+        ));
+        return;
+      }
+
+      const data = activityLog.list({ after, limit });
+      res.json(successResponse(data, { count: data.events.length }));
     });
 
     // ===== Legacy/Backward Compatibility Endpoints =====
@@ -775,6 +868,15 @@ export class DaemonServer {
         });
       }
     });
+  }
+
+  /**
+   * Close every pooled connection for a server so the next use reconnects with fresh OAuth state
+   */
+  private async dropServerConnections(serverName: string): Promise<void> {
+    for (const info of this.pool.listServerConnections(serverName)) {
+      await this.pool.disconnect(serverName, info.connId);
+    }
   }
 
   /**

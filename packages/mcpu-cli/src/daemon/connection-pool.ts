@@ -2,6 +2,8 @@ import { MCPClient, type MCPConnection } from '../client.ts';
 import type { MCPServerConfig } from '../types.ts';
 import { SchemaCache } from '../cache.ts';
 import { createLogger, logServerDisconnect } from '../logging.ts';
+import { recordActivity } from './activity.ts';
+import { getErrorMessage } from '../utils/error.ts';
 import type pino from 'pino';
 
 /**
@@ -151,7 +153,13 @@ export class ConnectionPool {
    */
   private async createConnection(serverName: string, config: MCPServerConfig, connId?: string): Promise<ConnectionInfo> {
     const key = getConnectionKey(serverName, connId);
-    const connection = await this.client.connect(serverName, config, key, this.logger, this.roots);
+    let connection: MCPConnection;
+    try {
+      connection = await this.client.connect(serverName, config, key, this.logger, this.roots);
+    } catch (error) {
+      recordActivity({ type: 'error', server: serverName, message: getErrorMessage(error) });
+      throw error;
+    }
     const id = this.nextId++;
     const now = Date.now();
 
@@ -177,6 +185,7 @@ export class ConnectionPool {
     this.keyToId.set(key, id);
     this.idToKey.set(id, key);
     this.configs.set(key, config);
+    recordActivity({ type: 'connect', server: serverName, connectionId: id });
 
     // New connection - always kick off async cache refresh check
     this.refreshCacheAsync(serverName, connection);
@@ -266,6 +275,7 @@ export class ConnectionPool {
         this.idToKey.delete(id);
         this.configs.delete(key);
         this.connectionInfo.delete(id);
+        recordActivity({ type: 'disconnect', server: serverName, connectionId: id });
 
         return info;
       }

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtemp, rm, stat, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getMcpuDataPath, loadOAuthData, saveOAuthData } from '../src/oauth-store.ts';
+import { deleteOAuthData, getMcpuDataPath, listOAuthData, loadOAuthData, saveOAuthData } from '../src/oauth-store.ts';
 
 describe('oauth-store', () => {
   let testDir: string;
@@ -69,5 +69,34 @@ describe('oauth-store', () => {
 
     expect((await loadOAuthData('first'))?.tokens).toEqual(tokens);
     expect((await loadOAuthData('second'))?.tokens?.access_token).toBe('xyz');
+  });
+
+  it('lists all saved entries, empty when nothing is saved', async () => {
+    expect(await listOAuthData()).toEqual({});
+
+    await saveOAuthData('first', { serverUrl: 'https://a.test/mcp', tokens });
+    await saveOAuthData('second', { tokens });
+
+    const all = await listOAuthData();
+    expect(Object.keys(all).sort()).toEqual(['first', 'second']);
+    expect(all.first.serverUrl).toBe('https://a.test/mcp');
+  });
+
+  it('deletes one entry and keeps the others with owner-only permissions', async () => {
+    await saveOAuthData('first', { tokens });
+    await saveOAuthData('second', { tokens });
+
+    expect(await deleteOAuthData('first')).toBe(true);
+    expect(await loadOAuthData('first')).toBeUndefined();
+    expect(await loadOAuthData('second')).toBeDefined();
+
+    const { mode } = await stat(getMcpuDataPath());
+    expect(mode & 0o777).toBe(0o600);
+  });
+
+  it('returns false when deleting an unknown entry', async () => {
+    expect(await deleteOAuthData('missing')).toBe(false);
+    await saveOAuthData('first', { tokens });
+    expect(await deleteOAuthData('missing')).toBe(false);
   });
 });

@@ -162,7 +162,15 @@ function createParserCLI() {
         },
         auth: {
           desc: 'Authenticate to a remote HTTP MCP server and save OAuth credentials',
-          args: '<server string>',
+          args: '[server string]',
+          options: {
+            list: {
+              desc: 'List OAuth login status of HTTP servers',
+            },
+            logout: {
+              desc: 'Revoke and delete saved OAuth credentials for the server',
+            },
+          },
         },
         batch: {
           desc: 'Execute multiple tool calls in a single request',
@@ -386,7 +394,9 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
 
       case 'auth': {
         return await executeCommand('auth', {
-          server: args.server as string,
+          server: args.server as string | undefined,
+          list: localOpts.list as boolean | undefined,
+          logout: localOpts.logout as boolean | undefined,
         }, globalOptions);
       }
 

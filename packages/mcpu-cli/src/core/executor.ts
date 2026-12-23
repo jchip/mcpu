@@ -12,6 +12,8 @@ import { fuzzyMatch } from '../utils/fuzzy.ts';
 import { getErrorMessage } from '../utils/error.ts';
 import { resolveContextConfig, injectContext, type ContextValues } from '../utils/context-injection.ts';
 import { getMcpuDataPath, loadOAuthData } from '../oauth-store.ts';
+import { getAuthStatus, logout, type AuthStatus } from '../auth.ts';
+import { recordActivity } from '../daemon/activity.ts';
 
 /**
  * Core command executor - shared logic for CLI and daemon
@@ -307,7 +309,9 @@ export interface ReloadCommandArgs {
 }
 
 export interface AuthCommandArgs {
-  server: string;
+  server?: string;
+  list?: boolean;
+  logout?: boolean;
 }
 
 /**
@@ -348,10 +352,10 @@ async function getConnection(
   client: MCPClient,
   pool?: ConnectionPool,
   connId?: string
-): Promise<{ connection: MCPConnection; isPersistent: boolean }> {
+): Promise<{ connection: MCPConnection; isPersistent: boolean; connectionId?: number }> {
   if (pool) {
     const info = await pool.getConnection(serverName, config, connId);
-    return { connection: info.connection, isPersistent: true };
+    return { connection: info.connection, isPersistent: true, connectionId: info.id };
   } else {
     const connection = await client.connect(serverName, config);
     return { connection, isPersistent: false };
@@ -1306,10 +1310,15 @@ export async function executeCallCommand(
     toolArgs = injectContext(tool, toolArgs, contextValues, contextConfig);
 
     // Execute the tool - use persistent connection if pool is available
-    const { connection, isPersistent } = await getConnection(serverName, config, client, options.connectionPool, connId);
+    const { connection, isPersistent, connectionId } = await getConnection(serverName, config, client, options.connectionPool, connId);
 
+    const startedAt = Date.now();
     try {
       const result = await client.callTool(connection, args.tool, toolArgs, config.requestTimeout);
+      recordActivity({
+        type: 'call', server: serverName, tool: args.tool, connectionId,
+        durationMs: Date.now() - startedAt, ok: !(result as { isError?: boolean })?.isError,
+      });
 
       // Return raw result in meta - caller handles formatting
       return {
@@ -1326,6 +1335,10 @@ export async function executeCallCommand(
       };
     } catch (callError: any) {
       const errorMsg = callError.message || String(callError);
+      recordActivity({
+        type: 'error', server: serverName, tool: args.tool, connectionId,
+        durationMs: Date.now() - startedAt, ok: false, message: errorMsg,
+      });
       const toolsList = formatToolsForError(tools, serverName);
 
       return {
@@ -1790,6 +1803,20 @@ async function executeAuthCommand(
   const { server } = args;
   const ctx = getContext(options);
 
+  if (args.list) {
+    return executeAuthList(ctx);
+  }
+  if (!server) {
+    return {
+      success: false,
+      error: 'Missing server name. Usage: mcpu auth <server> | --list | --logout <server>',
+      exitCode: 1,
+    };
+  }
+  if (args.logout) {
+    return executeAuthLogout(server);
+  }
+
   try {
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
@@ -1855,6 +1882,70 @@ async function executeAuthCommand(
     return {
       success: false,
       error: `Failed to authenticate "${server}": ${getErrorMessage(error)}`,
+      exitCode: 1,
+    };
+  }
+}
+
+function formatAuthTable(items: AuthStatus[]): string {
+  if (items.length === 0) {
+    return 'No HTTP MCP servers configured.';
+  }
+  const header = ['SERVER', 'STATUS', 'EXPIRES', 'SCOPE', 'URL'];
+  const rows = items.map(item => [
+    item.server,
+    item.loggedIn ? 'logged in' : '-',
+    item.expiresAt ?? '-',
+    item.scope ?? '-',
+    item.url,
+  ]);
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map(r => r[i].length)));
+  return [header, ...rows]
+    .map(r => r.map((cell, i) => (i === r.length - 1 ? cell : cell.padEnd(widths[i]))).join('  '))
+    .join('\n');
+}
+
+async function executeAuthList(ctx: ExecutionContext): Promise<CommandResult> {
+  try {
+    const discovery = new ConfigDiscovery({
+      configFile: ctx.configFile,
+      verbose: ctx.verbose,
+    });
+    const configs = await discovery.loadConfigs(ctx.cwd);
+    const items = await getAuthStatus(configs);
+    return {
+      success: true,
+      output: ctx.json || ctx.yaml ? formatOutput(items, ctx) : formatAuthTable(items),
+      exitCode: 0,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to list auth status: ${getErrorMessage(error)}`,
+      exitCode: 1,
+    };
+  }
+}
+
+async function executeAuthLogout(server: string): Promise<CommandResult> {
+  try {
+    const result = await logout(server);
+    if (!result.removed) {
+      return {
+        success: true,
+        output: `No saved OAuth credentials for "${server}".`,
+        exitCode: 0,
+      };
+    }
+    return {
+      success: true,
+      output: `Logged out of "${server}" (token ${result.revoked ? 'revoked' : 'not revoked'}).`,
+      exitCode: 0,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to log out of "${server}": ${getErrorMessage(error)}`,
       exitCode: 1,
     };
   }

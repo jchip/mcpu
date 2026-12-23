@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
   loadOAuthData: vi.fn(),
+  listOAuthData: vi.fn(),
+  logout: vi.fn(),
 }));
 
 vi.mock('../../src/client.ts', () => ({
@@ -21,6 +23,12 @@ vi.mock('../../src/client.ts', () => ({
 vi.mock('../../src/oauth-store.ts', () => ({
   getMcpuDataPath: () => '/fake/mcpu/data.json',
   loadOAuthData: mocks.loadOAuthData,
+  listOAuthData: mocks.listOAuthData,
+}));
+
+vi.mock('../../src/auth.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/auth.ts')>()),
+  logout: mocks.logout,
 }));
 
 describe('executeCommand auth', () => {
@@ -45,6 +53,8 @@ describe('executeCommand auth', () => {
     }));
     mocks.disconnect.mockReset().mockResolvedValue(undefined);
     mocks.loadOAuthData.mockReset().mockResolvedValue(undefined);
+    mocks.listOAuthData.mockReset().mockResolvedValue({});
+    mocks.logout.mockReset();
   });
 
   afterEach(async () => {
@@ -107,5 +117,67 @@ describe('executeCommand auth', () => {
     expect(result.success).toBe(false);
     expect(result.exitCode).toBe(1);
     expect(result.error).toContain('no tokens were saved');
+  });
+
+  it('fails without a server unless --list is given', async () => {
+    const result = await executeCommand('auth', {}, { config: configPath, cwd: testDir });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Missing server name');
+  });
+
+  describe('--list', () => {
+    beforeEach(() => {
+      mocks.listOAuthData.mockResolvedValue({
+        remote: {
+          serverUrl: 'https://mcp.example.test/mcp',
+          tokens: { access_token: 'secret-token', token_type: 'Bearer', expires_in: 60 },
+          scope: 'read',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('prints a table of HTTP servers', async () => {
+      const result = await executeCommand('auth', { list: true }, { config: configPath, cwd: testDir });
+      expect(result.success).toBe(true);
+      const lines = result.output!.split('\n');
+      expect(lines[0]).toMatch(/^SERVER\s+STATUS\s+EXPIRES\s+SCOPE\s+URL$/);
+      expect(lines[1]).toContain('remote');
+      expect(lines[1]).toContain('logged in');
+      expect(lines[1]).toContain('2026-01-01T00:01:00.000Z');
+      expect(result.output).not.toContain('local');
+      expect(result.output).not.toContain('secret-token');
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('prints JSON with --json', async () => {
+      const result = await executeCommand('auth', { list: true }, { config: configPath, cwd: testDir, json: true });
+      expect(JSON.parse(result.output!)).toEqual([{
+        server: 'remote',
+        url: 'https://mcp.example.test/mcp',
+        loggedIn: true,
+        scope: 'read',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        expiresAt: '2026-01-01T00:01:00.000Z',
+      }]);
+    });
+  });
+
+  describe('--logout', () => {
+    it('reports revocation and removal', async () => {
+      mocks.logout.mockResolvedValue({ server: 'remote', removed: true, revoked: true });
+      const result = await executeCommand('auth', { server: 'remote', logout: true }, { config: configPath, cwd: testDir });
+      expect(result.success).toBe(true);
+      expect(result.output).toBe('Logged out of "remote" (token revoked).');
+      expect(mocks.logout).toHaveBeenCalledWith('remote');
+      expect(mocks.connect).not.toHaveBeenCalled();
+    });
+
+    it('reports when nothing was saved', async () => {
+      mocks.logout.mockResolvedValue({ server: 'remote', removed: false, revoked: false });
+      const result = await executeCommand('auth', { server: 'remote', logout: true }, { config: configPath, cwd: testDir });
+      expect(result.success).toBe(true);
+      expect(result.output).toContain('No saved OAuth credentials');
+    });
   });
 });

@@ -85,3 +85,20 @@ export async function saveOAuthData(serverName: string, oauthData: Omit<OAuthSer
   await writeDataFile(data);
   return getMcpuDataPath();
 }
+
+export async function listOAuthData(): Promise<Record<string, OAuthServerData>> {
+  const data = await readDataFile();
+  return data.oauth ?? {};
+}
+
+/** Remove a server's saved OAuth entry. Returns false when there was none. */
+export async function deleteOAuthData(serverName: string): Promise<boolean> {
+  const data = await readDataFile();
+  if (!data.oauth?.[serverName]) {
+    return false;
+  }
+
+  delete data.oauth[serverName];
+  await writeDataFile(data);
+  return true;
+}

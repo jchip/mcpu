@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { loadOAuthData, saveOAuthData, type OAuthServerData } from './oauth-store.ts';
+import { recordActivity } from './daemon/activity.ts';
 
 /**
  * Recursively remove additionalProperties: false from a JSON schema
@@ -668,7 +669,13 @@ export class MCPClient {
       const stderrStream = transport.stderr;
       if (stderrStream) {
         stderrStream.on('data', (chunk: Buffer) => {
-          stderrBuffer.push(chunk.toString('utf8'));
+          const text = chunk.toString('utf8');
+          stderrBuffer.push(text);
+          for (const line of text.split('\n')) {
+            if (line.trim()) {
+              recordActivity({ type: 'stderr', server: serverName, message: line.trimEnd() });
+            }
+          }
         });
       }
     }

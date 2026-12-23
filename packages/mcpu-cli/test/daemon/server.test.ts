@@ -5,6 +5,25 @@ import { DaemonServer } from '../../src/daemon/server.js';
 import { ConnectionPool } from '../../src/daemon/connection-pool.js';
 import { loadConfig } from '../../src/config.js';
 import type { MCPConnection, MCPServerConfig } from '../../src/types.js';
+import { activityLog } from '../../src/daemon/activity.js';
+
+const authMocks = vi.hoisted(() => ({
+  getAuthStatus: vi.fn(),
+  logout: vi.fn(),
+  executeCommand: vi.fn(),
+}));
+
+vi.mock('../../src/auth.js', () => ({
+  getAuthStatus: authMocks.getAuthStatus,
+  logout: authMocks.logout,
+}));
+
+// Pass through to the real executor unless a test overrides it.
+vi.mock('../../src/core/executor.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/core/executor.js')>();
+  authMocks.executeCommand.mockImplementation(actual.executeCommand);
+  return { ...actual, executeCommand: authMocks.executeCommand };
+});
 
 // Mock the modules
 vi.mock('../../src/config.js', () => ({
@@ -933,6 +952,128 @@ describe('Daemon Server', () => {
 
       shutdownSpy.mockRestore();
       exitSpy.mockRestore();
+    });
+  });
+
+  describe('OAuth Endpoints', () => {
+    const remoteStatus = {
+      server: 'remote',
+      url: 'https://mcp.example.test/mcp',
+      loggedIn: true,
+      scope: 'read',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      expiresAt: '2026-01-01T01:00:00.000Z',
+    };
+
+    beforeEach(() => {
+      (daemonServer as any).configs.set('remote', { type: 'http', url: 'https://mcp.example.test/mcp' });
+      authMocks.getAuthStatus.mockReset().mockResolvedValue([remoteStatus]);
+      authMocks.logout.mockReset();
+    });
+
+    it('GET /api/auth returns status for configured servers', async () => {
+      const response = await request(app).get('/api/auth').expect(200);
+
+      expect(response.body).toMatchObject({ success: true, data: [remoteStatus], meta: { count: 1 } });
+      expect(authMocks.getAuthStatus).toHaveBeenCalledWith((daemonServer as any).configs);
+    });
+
+    it('POST /api/auth/:server/_login runs the auth command and returns the status item', async () => {
+      authMocks.executeCommand.mockResolvedValueOnce({ success: true, output: 'ok', exitCode: 0 });
+      pool.listServerConnections.mockReturnValueOnce([{ id: 3, server: 'remote', connId: undefined }]);
+
+      const response = await request(app).post('/api/auth/remote/_login').expect(200);
+
+      expect(response.body.data).toEqual(remoteStatus);
+      expect(authMocks.executeCommand).toHaveBeenCalledWith('auth', { server: 'remote' }, expect.any(Object));
+      expect(authMocks.getAuthStatus).toHaveBeenCalledWith(expect.any(Map), 'remote');
+      expect(pool.disconnect).toHaveBeenCalledWith('remote', undefined);
+    });
+
+    it('POST /api/auth/:server/_login reports a failed login', async () => {
+      authMocks.executeCommand.mockResolvedValueOnce({ success: false, error: 'denied', exitCode: 1 });
+
+      const response = await request(app).post('/api/auth/remote/_login').expect(500);
+
+      expect(response.body.error).toMatchObject({ code: 'AUTH_FAILED', message: 'denied' });
+    });
+
+    it('POST /api/auth/:server/_login returns 404 for an unknown server', async () => {
+      const response = await request(app).post('/api/auth/nope/_login').expect(404);
+
+      expect(response.body.error.code).toBe('SERVER_NOT_FOUND');
+      expect(authMocks.executeCommand).not.toHaveBeenCalledWith('auth', expect.anything(), expect.anything());
+    });
+
+    it('POST /api/auth/:server/_logout drops connections and logs out', async () => {
+      authMocks.logout.mockResolvedValue({ server: 'remote', removed: true, revoked: false });
+      pool.listServerConnections.mockReturnValueOnce([{ id: 3, server: 'remote', connId: '2' }]);
+
+      const response = await request(app).post('/api/auth/remote/_logout').expect(200);
+
+      expect(response.body.data).toEqual({ server: 'remote', removed: true, revoked: false });
+      expect(pool.disconnect).toHaveBeenCalledWith('remote', '2');
+      expect(authMocks.logout).toHaveBeenCalledWith('remote');
+    });
+  });
+
+  describe('GET /api/activity', () => {
+    it('returns events recorded by tool execution after a seq', async () => {
+      pool.getRawConnection.mockReturnValue(mockConnection);
+      pool.getConnectionByServer.mockReturnValue({ id: 7 });
+      const { lastSeq } = activityLog.list();
+
+      await request(app)
+        .post('/api/servers/testServer/tools/test_tool/_execute')
+        .send({ params: {} })
+        .expect(200);
+
+      const response = await request(app).get(`/api/activity?after=${lastSeq}`).expect(200);
+
+      expect(response.body.success).toBe(true);
+      expect(response.body.data.events).toEqual([
+        expect.objectContaining({
+          seq: lastSeq + 1,
+          type: 'call',
+          server: 'testServer',
+          tool: 'test_tool',
+          connectionId: 7,
+          ok: true,
+          durationMs: expect.any(Number),
+          ts: expect.any(Number),
+        }),
+      ]);
+      expect(response.body.data.lastSeq).toBe(lastSeq + 1);
+    });
+
+    it('records an error event when execution fails', async () => {
+      pool.getRawConnection.mockReturnValue(mockConnection);
+      mockConnection.client.callTool.mockRejectedValue(new Error('boom'));
+      const { lastSeq } = activityLog.list();
+
+      await request(app)
+        .post('/api/servers/testServer/tools/test_tool/_execute')
+        .send({ params: {} })
+        .expect(500);
+
+      const response = await request(app).get(`/api/activity?after=${lastSeq}&limit=10`).expect(200);
+      expect(response.body.data.events).toEqual([
+        expect.objectContaining({ type: 'error', server: 'testServer', ok: false, message: 'boom' }),
+      ]);
+    });
+
+    it('honors limit', async () => {
+      activityLog.record({ type: 'stderr', server: 'a', message: 'one' });
+      activityLog.record({ type: 'stderr', server: 'a', message: 'two' });
+
+      const response = await request(app).get('/api/activity?limit=1').expect(200);
+      expect(response.body.data.events).toHaveLength(1);
+      expect(response.body.data.events[0].message).toBe('two');
+    });
+
+    it('rejects invalid query values', async () => {
+      const response = await request(app).get('/api/activity?after=abc').expect(400);
+      expect(response.body.error.code).toBe('INVALID_FORMAT');
     });
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ConnectionPool, getConnectionKey, parseConnectionKey } from '../../src/daemon/connection-pool.js';
 import { MCPClient } from '../../src/client.js';
+import { activityLog } from '../../src/daemon/activity.js';
 import type { MCPConnection, MCPServerConfig } from '../../src/types.js';
 
 // Mock the MCPClient
@@ -40,6 +41,34 @@ describe('ConnectionPool', () => {
   afterEach(() => {
     pool.stopCleanup();
     vi.clearAllMocks();
+  });
+
+  describe('activity', () => {
+    const config: MCPServerConfig = { command: 'test', args: [] };
+
+    it('records connect and disconnect events', async () => {
+      const { lastSeq } = activityLog.list();
+      const info = await pool.getConnection('server1', config);
+      await pool.disconnect('server1');
+
+      const { events } = activityLog.list({ after: lastSeq });
+      expect(events.map(e => [e.type, e.server, e.connectionId])).toEqual([
+        ['connect', 'server1', info.id],
+        ['disconnect', 'server1', info.id],
+      ]);
+    });
+
+    it('records an error event when connecting fails', async () => {
+      mockClient.connect = vi.fn().mockRejectedValue(new Error('spawn failed'));
+      const { lastSeq } = activityLog.list();
+
+      await expect(pool.getConnection('server1', config)).rejects.toThrow('spawn failed');
+
+      const { events } = activityLog.list({ after: lastSeq });
+      expect(events).toEqual([
+        expect.objectContaining({ type: 'error', server: 'server1', message: 'spawn failed' }),
+      ]);
+    });
   });
 
   describe('Connection ID Generation', () => {

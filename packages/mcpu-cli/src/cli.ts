@@ -149,7 +149,15 @@ const nc = new NixClap({
       },
       auth: {
         desc: 'Authenticate to a remote HTTP MCP server and save OAuth credentials',
-        args: '<server string>',
+        args: '[server string]',
+        options: {
+          list: {
+            desc: 'List OAuth login status of HTTP servers',
+          },
+          logout: {
+            desc: 'Revoke and delete saved OAuth credentials for the server',
+          },
+        },
         exec: async () => {
           const result = await coreExecute({ argv: process.argv.slice(2) });
           if (result.output) {
@@ -573,6 +581,8 @@ nc.on('post-help', () => {
   console.log();
   console.log('  # Authenticate to a remote MCP server (OAuth)');
   console.log('  $ mcpu auth figma');
+  console.log('  $ mcpu auth --list [--json]');
+  console.log('  $ mcpu auth --logout figma');
   console.log();
   console.log(colors.bold('Config Sources (priority order):'));
   console.log('  1. --config flag');

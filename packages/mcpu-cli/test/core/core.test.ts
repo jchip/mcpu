@@ -348,6 +348,42 @@ describe('Core - coreExecute', () => {
         expect.any(Object)
       );
     });
+
+    it('should parse auth --list --json', async () => {
+      await coreExecute({
+        argv: ['auth', '--list', '--json'],
+      });
+
+      expect(executeCommand).toHaveBeenCalledWith(
+        'auth',
+        expect.objectContaining({ server: undefined, list: true }),
+        expect.objectContaining({ json: true })
+      );
+    });
+
+    it('should parse auth --logout <server>', async () => {
+      await coreExecute({
+        argv: ['auth', '--logout', 'figma'],
+      });
+
+      expect(executeCommand).toHaveBeenCalledWith(
+        'auth',
+        expect.objectContaining({ server: 'figma', logout: true }),
+        expect.any(Object)
+      );
+    });
+
+    it('should parse auth <server> --logout', async () => {
+      await coreExecute({
+        argv: ['auth', 'figma', '--logout'],
+      });
+
+      expect(executeCommand).toHaveBeenCalledWith(
+        'auth',
+        expect.objectContaining({ server: 'figma', logout: true }),
+        expect.any(Object)
+      );
+    });
   });
 
   describe('error handling', () => {
