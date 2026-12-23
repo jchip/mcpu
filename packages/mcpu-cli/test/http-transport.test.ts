@@ -11,12 +11,10 @@ describe('HTTP Transport Integration', () => {
   let app: ReturnType<typeof express>;
   let httpServer: Server;
   let port: number;
-  let mcpServer: McpServer;
-  let transport: StreamableHTTPServerTransport;
 
-  beforeAll(async () => {
-    // Create MCP server with a test tool
-    mcpServer = new McpServer({
+  // Stateless transports can't be reused, so build a server per request
+  const createMcpServer = () => {
+    const mcpServer = new McpServer({
       name: 'test-http-server',
       version: '1.0.0',
     });
@@ -44,19 +42,25 @@ describe('HTTP Transport Integration', () => {
       })
     );
 
-    // Create transport (stateless mode)
-    transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
+    return mcpServer;
+  };
 
-    await mcpServer.connect(transport);
-
+  beforeAll(async () => {
     // Set up Express
     app = express();
     app.use(express.json());
 
     app.post('/mcp', async (req, res) => {
       try {
+        const mcpServer = createMcpServer();
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        res.on('close', () => {
+          transport.close();
+          mcpServer.close();
+        });
+        await mcpServer.connect(transport);
         await transport.handleRequest(req, res, req.body);
       } catch (error) {
         if (!res.headersSent) {
@@ -75,7 +79,6 @@ describe('HTTP Transport Integration', () => {
   });
 
   afterAll(async () => {
-    await mcpServer.close();
     httpServer.close();
   });
 

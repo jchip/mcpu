@@ -42,7 +42,6 @@ export class McpuMcpServer {
   private configDiscovery: ConfigDiscovery | undefined;
   private options: McpuMcpServerOptions;
   private httpServer?: HttpServer;
-  private httpTransport?: StreamableHTTPServerTransport;
   private logger: pino.Logger;
   private projectDir: string | undefined; // Project directory from MCP client or roots
   private cwd: string; // Current working directory
@@ -52,10 +51,6 @@ export class McpuMcpServer {
     this.options = options;
     this.logger = createLogger('mcpu-mcp', process.ppid, process.pid);
     this.cwd = process.cwd(); // Initialize to process cwd
-    this.server = new McpServer({
-      name: "mcpu-mcp",
-      version: VERSION,
-    });
     this.pool = new ConnectionPool({
       autoDisconnect: options.autoDisconnect,
       idleTimeoutMs: options.idleTimeoutMs,
@@ -66,8 +61,21 @@ export class McpuMcpServer {
     });
     this.configs = new Map();
 
-    this.setupInitializeHandler();
-    this.registerTools();
+    this.server = this.createServer();
+  }
+
+  /**
+   * Create an McpServer with handlers and tools registered.
+   * HTTP mode needs one per request since the SDK rejects reusing stateless transports.
+   */
+  private createServer(): McpServer {
+    const server = new McpServer({
+      name: "mcpu-mcp",
+      version: VERSION,
+    });
+    this.setupInitializeHandler(server);
+    this.registerTools(server);
+    return server;
   }
 
   /**
@@ -83,17 +91,17 @@ export class McpuMcpServer {
   /**
    * Setup handler to capture roots from MCP initialize request
    */
-  private setupInitializeHandler(): void {
+  private setupInitializeHandler(server: McpServer): void {
     // Hook into the initialized event to fetch roots from the client
-    this.server.server.oninitialized = async () => {
+    server.server.oninitialized = async () => {
       this.log("Client initialized");
 
       // Check if client supports roots
-      const clientCapabilities = this.server.server.getClientCapabilities();
+      const clientCapabilities = server.server.getClientCapabilities();
       if (clientCapabilities?.roots) {
         this.log("Client supports roots, fetching...");
         try {
-          await this.updateRootsFromClient();
+          await this.updateRootsFromClient(server);
         } catch (error) {
           // Client might not support roots or error occurred
           this.log(`Failed to fetch roots: ${getErrorMessage(error)}`);
@@ -104,12 +112,12 @@ export class McpuMcpServer {
     };
 
     // Handle roots/list_changed notifications
-    this.server.server.setNotificationHandler(
+    server.server.setNotificationHandler(
       RootsListChangedNotificationSchema,
       async () => {
         this.log("Roots changed notification received");
         try {
-          await this.updateRootsFromClient();
+          await this.updateRootsFromClient(server);
         } catch (error) {
           this.log(`Failed to update roots: ${getErrorMessage(error)}`);
         }
@@ -122,8 +130,8 @@ export class McpuMcpServer {
   /**
    * Fetch and update roots from the MCP client
    */
-  private async updateRootsFromClient(): Promise<void> {
-    const rootsResult = await this.server.server.listRoots();
+  private async updateRootsFromClient(server: McpServer): Promise<void> {
+    const rootsResult = await server.server.listRoots();
     if (rootsResult.roots && rootsResult.roots.length > 0) {
       // Convert file:// URIs to file paths
       this.roots = rootsResult.roots.map((root: any) => {
@@ -193,7 +201,7 @@ export class McpuMcpServer {
   /**
    * Register the mux tool
    */
-  private registerTools(): void {
+  private registerTools(server: McpServer): void {
 
     // Tool description with examples for clarity
     // connName = "server" (default) or "server[connId]" (named instance)
@@ -217,7 +225,7 @@ Commands: argv=[cmd, ...args], params={}
 - Reload config: ["reload"]
 `;
 
-    this.server.tool(
+    server.tool(
       "mux",
       toolDescription,
       {
@@ -376,20 +384,23 @@ Commands: argv=[cmd, ...args], params={}
     const port = this.options.port || 3000;
     const endpoint = this.options.endpoint || "/mcp";
 
-    // Create transport (stateless mode for simplicity)
-    this.httpTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-    });
-
-    await this.server.connect(this.httpTransport);
-
     // Set up Express
     const app = express();
     app.use(express.json());
 
     app.post(endpoint, async (req, res) => {
       try {
-        await this.httpTransport!.handleRequest(req, res, req.body);
+        // Stateless mode: fresh server and transport per request
+        const server = this.createServer();
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        res.on("close", () => {
+          transport.close();
+          server.close();
+        });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
       } catch (error) {
         this.log("HTTP request error", { error: getErrorMessage(error) });
         if (!res.headersSent) {

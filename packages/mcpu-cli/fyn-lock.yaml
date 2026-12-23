@@ -3,7 +3,7 @@ $fyn:
  flattenTop: true
 $pkg:
  dep:
-  '@modelcontextprotocol/sdk': ^1.0.4
+  '@modelcontextprotocol/sdk': ^1.32.3
   ansi-colors: ^4.1.3
   express: ^5.1.0
   nix-clap: ^2.4.5
@@ -72,6 +72,82 @@ $pkg:
  0.2.3:
   $: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==
   _: 'https://registry.npmjs.org/@bcoe/v8-coverage/-/v8-coverage-0.2.3.tgz'
+'@esbuild/aix-ppc64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-Hhmwd6CInZ3dwpuGTF8fJG6yoWmsToE+vYgD4nytZVxcu1ulHpUQRAB1UJ8+N1Am3Mz4+xOByoQoSZf4D+CpkA==
+  _: 'https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.25.12.tgz'
+  os:
+   - aix
+  cpu:
+   - ppc64
+ 0.21.5:
+  $: sha512-1SDgH6ZSPTlggy1yI6+Dbkiz8xzpHJEVAlF/AM1tHPLsf5STom9rwtjE4hKAF20FfXXNTFqEYXyJNWh1GiZedQ==
+  _: 'https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.21.5.tgz'
+  os:
+   - aix
+  cpu:
+   - ppc64
+'@esbuild/android-arm':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-VJ+sKvNA/GE7Ccacc9Cha7bpS8nyzVv0jdVgwNDaR4gDMC/2TTRc33Ip8qrNYUcpkOHUT5OZ0bUcNNVZQ9RLlg==
+  _: 'https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.25.12.tgz'
+  os:
+   - android
+  cpu:
+   - arm
+ 0.21.5:
+  $: sha512-vCPvzSjpPHEi1siZdlvAlsPxXl7WbOVUBBAowWug4rJHb68Ox8KualB+1ocNvT5fjv6wpkX6o/iEpbDrf68zcg==
+  _: 'https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.21.5.tgz'
+  os:
+   - android
+  cpu:
+   - arm
+'@esbuild/android-arm64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-6AAmLG7zwD1Z159jCKPvAxZd4y/VTO0VkprYy+3N2FtJ8+BQWFXU+OxARIwA46c5tdD9SsKGZ/1ocqBS/gAKHg==
+  _: 'https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.25.12.tgz'
+  os:
+   - android
+  cpu:
+   - arm64
+ 0.21.5:
+  $: sha512-c0uX9VAUBQ7dTDCjq+wdyGLowMdtR/GoC2U5IYk/7D1H1JYC0qseD7+11iMP2mRLN9RcCMRcjC4YMclCzGwS/A==
+  _: 'https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.21.5.tgz'
+  os:
+   - android
+  cpu:
+   - arm64
+'@esbuild/android-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-5jbb+2hhDHx5phYR2By8GTWEzn6I9UqR11Kwf22iKbNpYrsmRB18aX/9ivc5cabcUiAT/wM+YIZ6SG9QO6a8kg==
+  _: 'https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.25.12.tgz'
+  os:
+   - android
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-D7aPRUUNHRBwHxzxRvp856rjUHRFW1SdQATKXH2hqA0kAZb1hKmi02OpYRacl0TxIGz/ZmXWlbZgjwWYaCakTA==
+  _: 'https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.21.5.tgz'
+  os:
+   - android
+  cpu:
+   - x64
 '@esbuild/darwin-arm64':
  _latest: 0.27.0
  _:
@@ -91,6 +167,390 @@ $pkg:
    - darwin
   cpu:
    - arm64
+'@esbuild/darwin-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-HQ9ka4Kx21qHXwtlTUVbKJOAnmG1ipXhdWTmNXiPzPfWKpXqASVcWdnf2bnL73wgjNrFXAa3yYvBSd9pzfEIpA==
+  _: 'https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.25.12.tgz'
+  os:
+   - darwin
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-se/JjF8NlmKVG4kNIuyWMV/22ZaerB+qaSi5MdrXtd6R08kvs2qCN4C09miupktDitvh8jRFflwGFBQcxZRjbw==
+  _: 'https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.21.5.tgz'
+  os:
+   - darwin
+  cpu:
+   - x64
+'@esbuild/freebsd-arm64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-gA0Bx759+7Jve03K1S0vkOu5Lg/85dou3EseOGUes8flVOGxbhDDh/iZaoek11Y8mtyKPGF3vP8XhnkDEAmzeg==
+  _: 'https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.25.12.tgz'
+  os:
+   - freebsd
+  cpu:
+   - arm64
+ 0.21.5:
+  $: sha512-5JcRxxRDUJLX8JXp/wcBCy3pENnCgBR9bN6JsY4OmhfUtIHe3ZW0mawA7+RDAcMLrMIZaf03NlQiX9DGyB8h4g==
+  _: 'https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.21.5.tgz'
+  os:
+   - freebsd
+  cpu:
+   - arm64
+'@esbuild/freebsd-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-TGbO26Yw2xsHzxtbVFGEXBFH0FRAP7gtcPE7P5yP7wGy7cXK2oO7RyOhL5NLiqTlBh47XhmIUXuGciXEqYFfBQ==
+  _: 'https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.25.12.tgz'
+  os:
+   - freebsd
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-J95kNBj1zkbMXtHVH29bBriQygMXqoVQOQYA+ISs0/2l3T9/kj42ow2mpqerRBxDJnmkUDCaQT/dfNXWX/ZZCQ==
+  _: 'https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.21.5.tgz'
+  os:
+   - freebsd
+  cpu:
+   - x64
+'@esbuild/linux-arm':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-lPDGyC1JPDou8kGcywY0YILzWlhhnRjdof3UlcoqYmS9El818LLfJJc3PXXgZHrHCAKs/Z2SeZtDJr5MrkxtOw==
+  _: 'https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - arm
+ 0.21.5:
+  $: sha512-bPb5AHZtbeNGjCKVZ9UGqGwo8EUu4cLq68E95A53KlxAPRmUyYv2D6F0uUI65XisGOL1hBP5mTronbgo+0bFcA==
+  _: 'https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - arm
+'@esbuild/linux-arm64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-8bwX7a8FghIgrupcxb4aUmYDLp8pX06rGh5HqDT7bB+8Rdells6mHvrFHHW2JAOPZUbnjUpKTLg6ECyzvas2AQ==
+  _: 'https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - arm64
+ 0.21.5:
+  $: sha512-ibKvmyYzKsBeX8d8I7MH/TMfWDXBF3db4qM6sy+7re0YXya+K1cem3on9XgdT2EQGMu4hQyZhan7TeQ8XkGp4Q==
+  _: 'https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - arm64
+'@esbuild/linux-ia32':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-0y9KrdVnbMM2/vG8KfU0byhUN+EFCny9+8g202gYqSSVMonbsCfLjUO+rCci7pM0WBEtz+oK/PIwHkzxkyharA==
+  _: 'https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - ia32
+ 0.21.5:
+  $: sha512-YvjXDqLRqPDl2dvRODYmmhz4rPeVKYvppfGYKSNGdyZkA01046pLWyRKKI3ax8fbJoK5QbxblURkwK/MWY18Tg==
+  _: 'https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - ia32
+'@esbuild/linux-loong64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-h///Lr5a9rib/v1GGqXVGzjL4TMvVTv+s1DPoxQdz7l/AYv6LDSxdIwzxkrPW438oUXiDtwM10o9PmwS/6Z0Ng==
+  _: 'https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - loong64
+ 0.21.5:
+  $: sha512-uHf1BmMG8qEvzdrzAqg2SIG/02+4/DHB6a9Kbya0XDvwDEKCoC8ZRWI5JJvNdUjtciBGFQ5PuBlpEOXQj+JQSg==
+  _: 'https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - loong64
+'@esbuild/linux-mips64el':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-iyRrM1Pzy9GFMDLsXn1iHUm18nhKnNMWscjmp4+hpafcZjrr2WbT//d20xaGljXDBYHqRcl8HnxbX6uaA/eGVw==
+  _: 'https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - mips64el
+ 0.21.5:
+  $: sha512-IajOmO+KJK23bj52dFSNCMsz1QP1DqM6cwLUv3W1QwyxkyIWecfafnI555fvSGqEKwjMXVLokcV5ygHW5b3Jbg==
+  _: 'https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - mips64el
+'@esbuild/linux-ppc64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-9meM/lRXxMi5PSUqEXRCtVjEZBGwB7P/D4yT8UG/mwIdze2aV4Vo6U5gD3+RsoHXKkHCfSxZKzmDssVlRj1QQA==
+  _: 'https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - ppc64
+ 0.21.5:
+  $: sha512-1hHV/Z4OEfMwpLO8rp7CvlhBDnjsC3CttJXIhBi+5Aj5r+MBvy4egg7wCbe//hSsT+RvDAG7s81tAvpL2XAE4w==
+  _: 'https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - ppc64
+'@esbuild/linux-riscv64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-Zr7KR4hgKUpWAwb1f3o5ygT04MzqVrGEGXGLnj15YQDJErYu/BGg+wmFlIDOdJp0PmB0lLvxFIOXZgFRrdjR0w==
+  _: 'https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - riscv64
+ 0.21.5:
+  $: sha512-2HdXDMd9GMgTGrPWnJzP2ALSokE/0O5HhTUvWIbD3YdjME8JwvSCnNGBnTThKGEB91OZhzrJ4qIIxk/SBmyDDA==
+  _: 'https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - riscv64
+'@esbuild/linux-s390x':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-MsKncOcgTNvdtiISc/jZs/Zf8d0cl/t3gYWX8J9ubBnVOwlk65UIEEvgBORTiljloIWnBzLs4qhzPkJcitIzIg==
+  _: 'https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - s390x
+ 0.21.5:
+  $: sha512-zus5sxzqBJD3eXxwvjN1yQkRepANgxE9lgOW2qLnmr8ikMTphkjgXu1HR01K4FJg8h1kEEDAqDcZQtbrRnB41A==
+  _: 'https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - s390x
+'@esbuild/linux-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-uqZMTLr/zR/ed4jIGnwSLkaHmPjOjJvnm6TVVitAa08SLS9Z0VM8wIRx7gWbJB5/J54YuIMInDquWyYvQLZkgw==
+  _: 'https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.25.12.tgz'
+  os:
+   - linux
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-1rYdTpyv03iycF1+BhzrzQJCdOuAOtaqHTWJZCWvijKD2N5Xu0TtVC8/+1faWqcP9iBCWOmjmhoH94dH82BxPQ==
+  _: 'https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.21.5.tgz'
+  os:
+   - linux
+  cpu:
+   - x64
+'@esbuild/netbsd-arm64':
+ _latest: 0.28.2
+ _:
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-xXwcTq4GhRM7J9A8Gv5boanHhRa/Q9KLVmcyXHCTaM4wKfIpWkdXiMog/KsnxzJ0A1+nD+zoecuzqPmCRyBGjg==
+  _: 'https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.25.12.tgz'
+  os:
+   - netbsd
+  cpu:
+   - arm64
+'@esbuild/netbsd-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-Ld5pTlzPy3YwGec4OuHh1aCVCRvOXdH8DgRjfDy/oumVovmuSzWfnSJg+VtakB9Cm0gxNO9BzWkj6mtO1FMXkQ==
+  _: 'https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.25.12.tgz'
+  os:
+   - netbsd
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-Woi2MXzXjMULccIwMnLciyZH4nCIMpWQAs049KEeMvOcNADVxo0UBIQPfSmxB3CWKedngg7sWZdLvLczpe0tLg==
+  _: 'https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.21.5.tgz'
+  os:
+   - netbsd
+  cpu:
+   - x64
+'@esbuild/openbsd-arm64':
+ _latest: 0.28.2
+ _:
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-fF96T6KsBo/pkQI950FARU9apGNTSlZGsv1jZBAlcLL1MLjLNIWPBkj5NlSz8aAzYKg+eNqknrUJ24QBybeR5A==
+  _: 'https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.25.12.tgz'
+  os:
+   - openbsd
+  cpu:
+   - arm64
+'@esbuild/openbsd-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-MZyXUkZHjQxUvzK7rN8DJ3SRmrVrke8ZyRusHlP+kuwqTcfWLyqMOE3sScPPyeIXN/mDJIfGXvcMqCgYKekoQw==
+  _: 'https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.25.12.tgz'
+  os:
+   - openbsd
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-HLNNw99xsvx12lFBUwoT8EVCsSvRNDVxNpjZ7bPn947b8gJPzeHWyNVhFsaerc0n3TsbOINvRP2byTZ5LKezow==
+  _: 'https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.21.5.tgz'
+  os:
+   - openbsd
+  cpu:
+   - x64
+'@esbuild/openharmony-arm64':
+ _latest: 0.28.2
+ _:
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-rm0YWsqUSRrjncSXGA7Zv78Nbnw4XL6/dzr20cyrQf7ZmRcsovpcRBdhD43Nuk3y7XIoW2OxMVvwuRvk9XdASg==
+  _: 'https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.25.12.tgz'
+  os:
+   - openharmony
+  cpu:
+   - arm64
+'@esbuild/sunos-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-3wGSCDyuTHQUzt0nV7bocDy72r2lI33QL3gkDNGkod22EsYl04sMf0qLb8luNKTOmgF/eDEDP5BFNwoBKH441w==
+  _: 'https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.25.12.tgz'
+  os:
+   - sunos
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-6+gjmFpfy0BHU5Tpptkuh8+uw3mnrvgs+dSPQXQOv3ekbordwnzTVEb4qnIvQcYXq6gzkyTnoZ9dZG+D4garKg==
+  _: 'https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.21.5.tgz'
+  os:
+   - sunos
+  cpu:
+   - x64
+'@esbuild/win32-arm64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-rMmLrur64A7+DKlnSuwqUdRKyd3UE7oPJZmnljqEptesKM8wx9J8gx5u0+9Pq0fQQW8vqeKebwNXdfOyP+8Bsg==
+  _: 'https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.25.12.tgz'
+  os:
+   - win32
+  cpu:
+   - arm64
+ 0.21.5:
+  $: sha512-Z0gOTd75VvXqyq7nsl93zwahcTROgqvuAcYDUr+vOv8uHhNSKROyU961kgtCD1e95IqPKSQKH7tBTslnS3tA8A==
+  _: 'https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.21.5.tgz'
+  os:
+   - win32
+  cpu:
+   - arm64
+'@esbuild/win32-ia32':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-HkqnmmBoCbCwxUKKNPBixiWDGCpQGVsrQfJoVGYLPT41XWF8lHuE5N6WhVia2n4o5QK5M4tYr21827fNhi4byQ==
+  _: 'https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.25.12.tgz'
+  os:
+   - win32
+  cpu:
+   - ia32
+ 0.21.5:
+  $: sha512-SWXFF1CL2RVNMaVs+BBClwtfZSvDgtL//G/smwAc5oVK/UPu2Gu9tIaRgFmYFFKrmg3SyAjSrElf0TiJ1v8fYA==
+  _: 'https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.21.5.tgz'
+  os:
+   - win32
+  cpu:
+   - ia32
+'@esbuild/win32-x64':
+ _latest: 0.28.2
+ _:
+  0.21.5: 0.21.5
+  0.25.12: 0.25.12
+ 0.25.12:
+  $: sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA==
+  _: 'https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.25.12.tgz'
+  os:
+   - win32
+  cpu:
+   - x64
+ 0.21.5:
+  $: sha512-tQd/1efJuzPC6rCFwEvLtci/xNFcTZknmXs98FYDfGE4wP9ClFV98nyKrzJKVPMhdDnjzLhdUyMX4PsQAPjwIw==
+  _: 'https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.21.5.tgz'
+  os:
+   - win32
+  cpu:
+   - x64
+'@hono/node-server':
+ _latest: 2.1.13
+ _:
+  '^1.19.9 || ^2.0.5': 2.1.13
+ 2.1.13:
+  $: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==
+  _: 'https://registry.npmjs.org/@hono/node-server/-/node-server-2.1.13.tgz'
+  peerDependencies:
+   hono: '^4 || ^5.0.0-0'
 '@isaacs/cliui':
  _latest: 8.0.2
  _:
@@ -147,14 +607,15 @@ $pkg:
    '@jridgewell/resolve-uri': ^3.1.0
    '@jridgewell/sourcemap-codec': ^1.4.14
 '@modelcontextprotocol/sdk':
- _latest: 1.22.0
+ _latest: 1.32.3
  _:
-  ^1.0.4: 1.22.0
- 1.22.0:
+  ^1.32.3: 1.32.3
+ 1.32.3:
   top: 1
-  $: sha512-VUpl106XVTCpDmTBil2ehgJZjhyLY2QZikzF8NvTXtLRF1CvO5iEE2UNZdVIUer35vFOwMKYeUGbjJtvPWan3g==
-  _: 'https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.22.0.tgz'
+  $: sha512-S6tReHTa9RR8WYYnofFPnLG4nqKWAQV6Oso4565HRMaPf0UwwMnfjM1SM+7wwVWhnleXTxuf0C1C6CAqUjE90w==
+  _: 'https://registry.npmjs.org/@modelcontextprotocol/sdk/-/sdk-1.32.3.tgz'
   dependencies:
+   '@hono/node-server': '^1.19.9 || ^2.0.5'
    ajv: ^8.17.1
    ajv-formats: ^3.0.1
    content-type: ^1.0.5
@@ -162,14 +623,18 @@ $pkg:
    cross-spawn: ^7.0.5
    eventsource: ^3.0.2
    eventsource-parser: ^3.0.0
-   express: ^5.0.1
-   express-rate-limit: ^7.5.0
+   express: ^5.2.1
+   express-rate-limit: ^8.2.1
+   hono: ^4.11.4
+   jose: ^6.1.3
+   json-schema-typed: ^8.0.2
    pkce-challenge: ^5.0.0
    raw-body: ^3.0.0
-   zod: ^3.23.8
-   zod-to-json-schema: ^3.24.1
+   zod: '^3.25 || ^4.0'
+   zod-to-json-schema: ^3.25.1
   peerDependencies:
    '@cfworker/json-schema': ^4.1.1
+   zod: '^3.25 || ^4.0'
 '@noble/hashes':
  _latest: 2.0.1
  _:
@@ -200,6 +665,28 @@ $pkg:
  0.11.0:
   $: sha512-+1VkjdD0QBLPodGrJUeqarH8VAIvQODIbwh9XpP5Syisf7YoQgsJKPNFoqqLQlu+VQ/tVSshMR6loPMn8U+dPg==
   _: 'https://registry.npmjs.org/@pkgjs/parseargs/-/parseargs-0.11.0.tgz'
+'@rollup/rollup-android-arm-eabi':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-yDPzwsgiFO26RJA4nZo8I+xqzh7sJTZIWQOxn+/XOdPE31lAvLIYCKqjV+lNH/vxE2L2iH3plKxDCRK6i+CwhA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.53.2.tgz'
+  os:
+   - android
+  cpu:
+   - arm
+'@rollup/rollup-android-arm64':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-k8FontTxIE7b0/OGKeSN5B6j25EuppBcWM33Z19JoVT7UTXFSo3D9CdU39wGTeb29NO3XxpMNauh09B+Ibw+9g==
+  _: 'https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.53.2.tgz'
+  os:
+   - android
+  cpu:
+   - arm64
 '@rollup/rollup-darwin-arm64':
  _latest: 4.53.2
  _:
@@ -211,6 +698,215 @@ $pkg:
    - darwin
   cpu:
    - arm64
+'@rollup/rollup-darwin-x64':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-e6XqVmXlHrBlG56obu9gDRPW3O3hLxpwHpLsBJvuI8qqnsrtSZ9ERoWUXtPOkY8c78WghyPHZdmPhHLWNdAGEw==
+  _: 'https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.53.2.tgz'
+  os:
+   - darwin
+  cpu:
+   - x64
+'@rollup/rollup-freebsd-arm64':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-v0E9lJW8VsrwPux5Qe5CwmH/CF/2mQs6xU1MF3nmUxmZUCHazCjLgYvToOk+YuuUqLQBio1qkkREhxhc656ViA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.53.2.tgz'
+  os:
+   - freebsd
+  cpu:
+   - arm64
+'@rollup/rollup-freebsd-x64':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-ClAmAPx3ZCHtp6ysl4XEhWU69GUB1D+s7G9YjHGhIGCSrsg00nEGRRZHmINYxkdoJehde8VIsDC5t9C0gb6yqA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.53.2.tgz'
+  os:
+   - freebsd
+  cpu:
+   - x64
+'@rollup/rollup-linux-arm-gnueabihf':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-EPlb95nUsz6Dd9Qy13fI5kUPXNSljaG9FiJ4YUGU1O/Q77i5DYFW5KR8g1OzTcdZUqQQ1KdDqsTohdFVwCwjqg==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - arm
+'@rollup/rollup-linux-arm-musleabihf':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-BOmnVW+khAUX+YZvNfa0tGTEMVVEerOxN0pDk2E6N6DsEIa2Ctj48FOMfNDdrwinocKaC7YXUZ1pHlKpnkja/Q==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - arm
+'@rollup/rollup-linux-arm64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-Xt2byDZ+6OVNuREgBXr4+CZDJtrVso5woFtpKdGPhpTPHcNG7D8YXeQzpNbFRxzTVqJf7kvPMCub/pcGUWgBjA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - arm64
+'@rollup/rollup-linux-arm64-musl':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-+LdZSldy/I9N8+klim/Y1HsKbJ3BbInHav5qE9Iy77dtHC/pibw1SR/fXlWyAk0ThnpRKoODwnAuSjqxFRDHUQ==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - arm64
+'@rollup/rollup-linux-loong64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-8ms8sjmyc1jWJS6WdNSA23rEfdjWB30LH8Wqj0Cqvv7qSHnvw6kgMMXRdop6hkmGPlyYBdRPkjJnj3KCUHV/uQ==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - loong64
+'@rollup/rollup-linux-ppc64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-3HRQLUQbpBDMmzoxPJYd3W6vrVHOo2cVW8RUo87Xz0JPJcBLBr5kZ1pGcQAhdZgX9VV7NbGNipah1omKKe23/g==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - ppc64
+'@rollup/rollup-linux-riscv64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-fMjKi+ojnmIvhk34gZP94vjogXNNUKMEYs+EDaB/5TG/wUkoeua7p7VCHnE6T2Tx+iaghAqQX8teQzcvrYpaQA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - riscv64
+'@rollup/rollup-linux-riscv64-musl':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-XuGFGU+VwUUV5kLvoAdi0Wz5Xbh2SrjIxCtZj6Wq8MDp4bflb/+ThZsVxokM7n0pcbkEr2h5/pzqzDYI7cCgLQ==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - riscv64
+'@rollup/rollup-linux-s390x-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-w6yjZF0P+NGzWR3AXWX9zc0DNEGdtvykB03uhonSHMRa+oWA6novflo2WaJr6JZakG2ucsyb+rvhrKac6NIy+w==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - s390x
+'@rollup/rollup-linux-x64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-yo8d6tdfdeBArzC7T/PnHd7OypfI9cbuZzPnzLJIyKYFhAQ8SvlkKtKBMbXDxe1h03Rcr7u++nFS7tqXz87Gtw==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - x64
+'@rollup/rollup-linux-x64-musl':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-ah59c1YkCxKExPP8O9PwOvs+XRLKwh/mV+3YdKqQ5AMQ0r4M4ZDuOrpWkUaqO7fzAHdINzV9tEVu8vNw48z0lA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.53.2.tgz'
+  os:
+   - linux
+  cpu:
+   - x64
+'@rollup/rollup-openharmony-arm64':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-4VEd19Wmhr+Zy7hbUsFZ6YXEiP48hE//KPLCSVNY5RMGX2/7HZ+QkN55a3atM1C/BZCGIgqN+xrVgtdak2S9+A==
+  _: 'https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.53.2.tgz'
+  os:
+   - openharmony
+  cpu:
+   - arm64
+'@rollup/rollup-win32-arm64-msvc':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-IlbHFYc/pQCgew/d5fslcy1KEaYVCJ44G8pajugd8VoOEI8ODhtb/j8XMhLpwHCMB3yk2J07ctup10gpw2nyMA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.53.2.tgz'
+  os:
+   - win32
+  cpu:
+   - arm64
+'@rollup/rollup-win32-ia32-msvc':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-lNlPEGgdUfSzdCWU176ku/dQRnA7W+Gp8d+cWv73jYrb8uT7HTVVxq62DUYxjbaByuf1Yk0RIIAbDzp+CnOTFg==
+  _: 'https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.53.2.tgz'
+  os:
+   - win32
+  cpu:
+   - ia32
+'@rollup/rollup-win32-x64-gnu':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-S6YojNVrHybQis2lYov1sd+uj7K0Q05NxHcGktuMMdIQ2VixGwAfbJ23NnlvvVV1bdpR2m5MsNBViHJKcA4ADw==
+  _: 'https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.53.2.tgz'
+  os:
+   - win32
+  cpu:
+   - x64
+'@rollup/rollup-win32-x64-msvc':
+ _latest: 5.2.1
+ _:
+  4.53.2: 4.53.2
+ 4.53.2:
+  $: sha512-k+/Rkcyx//P6fetPoLMb8pBeqJBNGx81uuf7iljX9++yNBVRDQgD04L+SVXmXmh5ZP4/WOp4mWF0kmi06PW2tA==
+  _: 'https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.53.2.tgz'
+  os:
+   - win32
+  cpu:
+   - x64
 '@types/body-parser':
  _latest: 1.19.6
  _:
@@ -558,22 +1254,22 @@ balanced-match:
   $: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==
   _: 'https://registry.npmjs.org/balanced-match/-/balanced-match-1.0.2.tgz'
 body-parser:
- _latest: 2.2.0
+ _latest: 2.4.0
  _:
-  ^2.2.0: 2.2.0
- 2.2.0:
-  $: sha512-02qvAaxv8tp7fBa/mw1ga98OGm+eCbqzJOKoRt70sLmfEEi+jyBYVTDGfCL/k06/4EMk/z01gCe7HoCH/f2LTg==
-  _: 'https://registry.npmjs.org/body-parser/-/body-parser-2.2.0.tgz'
+  ^2.3.0: 2.4.0
+ 2.4.0:
+  $: sha512-Ifk1KcLrxaGt1occQagQNFNNOqRt1LFuehEnHHzB8Z6cRgIxRU1TBaiIsUiCdA+gy5PL7Y1IX31DNKkRmxtXjQ==
+  _: 'https://registry.npmjs.org/body-parser/-/body-parser-2.4.0.tgz'
   dependencies:
    bytes: ^3.1.2
-   content-type: ^1.0.5
-   debug: ^4.4.0
-   http-errors: ^2.0.0
-   iconv-lite: ^0.6.3
+   content-type: ^2.1.0
+   debug: ^4.4.3
+   http-errors: ^2.0.1
+   iconv-lite: ^0.7.3
    on-finished: ^2.4.1
-   qs: ^6.14.0
-   raw-body: ^3.0.0
-   type-is: ^2.0.0
+   qs: ^6.16.1
+   raw-body: ^3.0.2
+   type-is: ^2.1.0
 brace-expansion:
  _latest: 4.0.1
  _:
@@ -586,7 +1282,7 @@ brace-expansion:
 bytes:
  _latest: 3.1.2
  _:
-  '3.1.2,^3.1.2': 3.1.2
+  '^3.1.2,~3.1.2': 3.1.2
  3.1.2:
   $: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==
   _: 'https://registry.npmjs.org/bytes/-/bytes-3.1.2.tgz'
@@ -677,18 +1373,20 @@ component-emitter:
   $: sha512-T0+barUSQRTUQASh8bx02dl+DhF54GtIDY13Y3m9oWTklKbb3Wv974meRpeZ3lp1JpLVECWWNHC4vaG2XHXouQ==
   _: 'https://registry.npmjs.org/component-emitter/-/component-emitter-1.3.1.tgz'
 content-disposition:
- _latest: 0.5.4
+ _latest: 3.1.0
  _:
-  ^1.0.0: 1.0.0
- 1.0.0:
-  $: sha512-Au9nRL8VNUut/XSzbQA38+M78dzP4D+eqg3gfJHMIHHYa3bg067xj1KxMUWj+VULbiZMowKngFFbKczUrNJ1mg==
-  _: 'https://registry.npmjs.org/content-disposition/-/content-disposition-1.0.0.tgz'
-  dependencies:
-   safe-buffer: 5.2.1
+  ^2.0.1: 2.0.1
+ 2.0.1:
+  $: sha512-e+H0ZXHSWYrENhQzw1LPuP4oF5MzVKmDU6d3hxlvaPEYLLg62MxtQNPRx4SYSuYJSBUgnQIG4HIN2tEtNv7Dog==
+  _: 'https://registry.npmjs.org/content-disposition/-/content-disposition-2.0.1.tgz'
 content-type:
- _latest: 1.0.5
+ _latest: 3.1.1
  _:
   ^1.0.5: 1.0.5
+  '^2.0.0,^2.1.0': 2.1.0
+ 2.1.0:
+  $: sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==
+  _: 'https://registry.npmjs.org/content-type/-/content-type-2.1.0.tgz'
  1.0.5:
   $: sha512-nTjqfcBFEipKdXCv4YDQWCfmcLZKm81ldF0pAopTvyrFGVbcR6P/VAAd5G7N+0tTr8QqiU0tFadD6FK4NtJwOA==
   _: 'https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz'
@@ -744,7 +1442,7 @@ dateformat:
 debug:
  _latest: 4.4.3
  _:
-  '^4.1.1,^4.3.5,^4.3.7,^4.4.0': 4.4.3
+  '^4.1.1,^4.3.5,^4.3.7,^4.4.0,^4.4.3': 4.4.3
  4.4.3:
   $: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==
   _: 'https://registry.npmjs.org/debug/-/debug-4.4.3.tgz'
@@ -767,7 +1465,7 @@ delayed-stream:
 depd:
  _latest: 2.0.0
  _:
-  '2.0.0,^2.0.0': 2.0.0
+  '^2.0.0,~2.0.0': 2.0.0
  2.0.0:
   $: sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==
   _: 'https://registry.npmjs.org/depd/-/depd-2.0.0.tgz'
@@ -986,21 +1684,22 @@ expect-type:
   $: sha512-JhFGDVJ7tmDJItKhYgJCGLOWjuK9vPxiXoUFLwLDc99NlmklilbiQJwoctZtt13+xMw91MCk/REan6MWHqDjyA==
   _: 'https://registry.npmjs.org/expect-type/-/expect-type-1.2.2.tgz'
 express:
- _latest: 5.1.0
+ _latest: 5.3.0
  _:
-  '^5.0.1,^5.1.0': 5.1.0
- 5.1.0:
+  '^5.1.0,^5.2.1': 5.3.0
+ 5.3.0:
   top: 1
-  $: sha512-DT9ck5YIRU+8GYzzU5kT3eHGA5iL+1Zd0EutOmTE9Dtk+Tvuzd23VBU+ec7HPNSTxXYO55gPV/hq4pSBJDjFpA==
-  _: 'https://registry.npmjs.org/express/-/express-5.1.0.tgz'
+  $: sha512-qCqy1xSoaugxOD4IVHb1ZWdkvCF2W3aE2okKouWj8VwJ+ztskSiXoBnCSJqfKT+cVPJhuJqe9YLbY425+Zh00g==
+  _: 'https://registry.npmjs.org/express/-/express-5.3.0.tgz'
   dependencies:
    accepts: ^2.0.0
-   body-parser: ^2.2.0
-   content-disposition: ^1.0.0
-   content-type: ^1.0.5
+   body-parser: ^2.3.0
+   content-disposition: ^2.0.1
+   content-type: ^2.0.0
    cookie: ^0.7.1
    cookie-signature: ^1.2.1
    debug: ^4.4.0
+   depd: ^2.0.0
    encodeurl: ^2.0.0
    escape-html: ^1.0.3
    etag: ^1.8.1
@@ -1012,22 +1711,25 @@ express:
    on-finished: ^2.4.1
    once: ^1.4.0
    parseurl: ^1.3.3
-   proxy-addr: ^2.0.7
-   qs: ^6.14.0
+   proxy-addr: ^2.0.8
+   qs: ^6.16.0
    range-parser: ^1.2.1
    router: ^2.2.0
    send: ^1.1.0
    serve-static: ^2.2.0
    statuses: ^2.0.1
-   type-is: ^2.0.1
+   type-is: ^2.1.0
    vary: ^1.1.2
 express-rate-limit:
- _latest: 8.2.1
+ _latest: 8.7.6
  _:
-  ^7.5.0: 7.5.1
- 7.5.1:
-  $: sha512-7iN8iPMDzOMHPUYllBEsQdWVB6fPDMPqwjBaFrgr4Jgr/+okjvzAy+UHlYYL/Vs0OsOrMkwS6PJDkFlJwoxUnw==
-  _: 'https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-7.5.1.tgz'
+  ^8.2.1: 8.7.6
+ 8.7.6:
+  $: sha512-dJhOEVq65pkGdDvM1sw/w8FbZTC+zvbfK53sW/7wXLnIaNw6p9lD9R5jz87T1XAyOKrxU8ICDlibW9VvlZ9p4Q==
+  _: 'https://registry.npmjs.org/express-rate-limit/-/express-rate-limit-8.7.6.tgz'
+  dependencies:
+   debug: ^4.4.3
+   ip-address: ^10.2.0
   peerDependencies:
    express: '>= 4.11'
 fast-copy:
@@ -1233,6 +1935,13 @@ help-me:
  5.0.0:
   $: sha512-7xgomUX6ADmcYzFik0HzAxh/73YlKR9bmFzf51CZwR+b6YtzU2m0u49hQCqV6SvlqIqsaxovfwdvbnsw3b/zpg==
   _: 'https://registry.npmjs.org/help-me/-/help-me-5.0.0.tgz'
+hono:
+ _latest: 5.0.5
+ _:
+  ^4.11.4: 4.13.28
+ 4.13.28:
+  $: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==
+  _: 'https://registry.npmjs.org/hono/-/hono-4.13.28.tgz'
 html-escaper:
  _latest: 3.0.3
  _:
@@ -1241,40 +1950,41 @@ html-escaper:
   $: sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg==
   _: 'https://registry.npmjs.org/html-escaper/-/html-escaper-2.0.2.tgz'
 http-errors:
- _latest: 2.0.0
+ _latest: 2.0.1
  _:
-  '2.0.0,^2.0.0': 2.0.0
- 2.0.0:
-  $: sha512-FtwrG/euBzaEjYeRqOgly7G0qviiXoJWnvEH2Z1plBdXgbyjv34pHTSb9zoeHMyDy33+DWy5Wt9Wo+TURtOYSQ==
-  _: 'https://registry.npmjs.org/http-errors/-/http-errors-2.0.0.tgz'
+  '^2.0.0,^2.0.1,~2.0.1': 2.0.1
+ 2.0.1:
+  $: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==
+  _: 'https://registry.npmjs.org/http-errors/-/http-errors-2.0.1.tgz'
   dependencies:
-   depd: 2.0.0
-   inherits: 2.0.4
-   setprototypeof: 1.2.0
-   statuses: 2.0.1
-   toidentifier: 1.0.1
+   depd: ~2.0.0
+   inherits: ~2.0.4
+   setprototypeof: ~1.2.0
+   statuses: ~2.0.2
+   toidentifier: ~1.0.1
 iconv-lite:
- _latest: 0.7.0
+ _latest: 0.7.3
  _:
-  0.7.0: 0.7.0
-  ^0.6.3: 0.6.3
- 0.7.0:
-  $: sha512-cf6L2Ds3h57VVmkZe+Pn+5APsT7FpqJtEhhieDCvrE2MK5Qk9MyffgQyuxQTm6BChfeZNtcOLHp9IcWRVcIcBQ==
-  _: 'https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.0.tgz'
-  dependencies:
-   safer-buffer: '>= 2.1.2 < 3.0.0'
- 0.6.3:
-  $: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==
-  _: 'https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.6.3.tgz'
+  '^0.7.3,~0.7.0': 0.7.3
+ 0.7.3:
+  $: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==
+  _: 'https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.7.3.tgz'
   dependencies:
    safer-buffer: '>= 2.1.2 < 3.0.0'
 inherits:
  _latest: 2.0.4
  _:
-  2.0.4: 2.0.4
+  ~2.0.4: 2.0.4
  2.0.4:
   $: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==
   _: 'https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz'
+ip-address:
+ _latest: 10.7.8
+ _:
+  ^10.2.0: 10.7.8
+ 10.7.8:
+  $: sha512-+8FnKCMojco38ZaIPeXH3tuGvPugGeu9qn3047/yst8m7wfd4B9H4rXTi9rD3hRTIQqYEj8EAea0MpBHR0m6Lg==
+  _: 'https://registry.npmjs.org/ip-address/-/ip-address-10.7.8.tgz'
 ipaddr.js:
  _latest: 2.2.0
  _:
@@ -1353,6 +2063,13 @@ jackspeak:
    '@isaacs/cliui': ^8.0.2
   optionalDependencies:
    '@pkgjs/parseargs': ^0.11.0
+jose:
+ _latest: 6.3.1
+ _:
+  ^6.1.3: 6.3.1
+ 6.3.1:
+  $: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==
+  _: 'https://registry.npmjs.org/jose/-/jose-6.3.1.tgz'
 joycon:
  _latest: 3.1.1
  _:
@@ -1367,6 +2084,13 @@ json-schema-traverse:
  1.0.0:
   $: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==
   _: 'https://registry.npmjs.org/json-schema-traverse/-/json-schema-traverse-1.0.0.tgz'
+json-schema-typed:
+ _latest: 9.0.0
+ _:
+  ^8.0.2: 8.0.2
+ 8.0.2:
+  $: sha512-fQhoXdcvc3V28x7C7BMs4P5+kNlgUURe2jmUT1T//oBRMDrqy1QPelJimwZGo7Hg9VPV3EQV5Bnq4hbFy2vetA==
+  _: 'https://registry.npmjs.org/json-schema-typed/-/json-schema-typed-8.0.2.tgz'
 loupe:
  _latest: 3.2.1
  _:
@@ -1533,9 +2257,13 @@ object-assign:
   $: sha512-rJgTQnkUnH1sFw8yT6VSU3zD3sWmu6sZhIseY8VX+GRu3P6F7Fu+JNDoXfklElbLJSnc3FUQHVe4cU5hj+BcUg==
   _: 'https://registry.npmjs.org/object-assign/-/object-assign-4.1.1.tgz'
 object-inspect:
- _latest: 1.13.4
+ _latest: 1.14.0
  _:
   ^1.13.3: 1.13.4
+  ^1.13.4: 1.14.0
+ 1.14.0:
+  $: sha512-IVgHNlp/jwQX271+Xzoq9LZNTWXxZK+cEOrGBOBxXNbn7fapnZ+Ts6TVMgNOuAezwG2wdtnMX97tTPK6VEnuOQ==
+  _: 'https://registry.npmjs.org/object-inspect/-/object-inspect-1.14.0.tgz'
  1.13.4:
   $: sha512-W67iLl4J2EXEGTbfeHCffrjDfitvLANg0UlX3wFUUSTx92KXRFegMHUVgSqE+wvhAbi4WqjGg9czysTV2Epbew==
   _: 'https://registry.npmjs.org/object-inspect/-/object-inspect-1.13.4.tgz'
@@ -1723,12 +2451,12 @@ process-warning:
   $: sha512-a39t9ApHNx2L4+HBnQKqxxHNs1r7KF+Intd8Q/g1bUh6q0WIp9voPXJ/x0j+ZL45KF1pJd9+q2jLIRMfvEshkA==
   _: 'https://registry.npmjs.org/process-warning/-/process-warning-5.0.0.tgz'
 proxy-addr:
- _latest: 2.0.7
+ _latest: 2.0.8
  _:
-  ^2.0.7: 2.0.7
- 2.0.7:
-  $: sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==
-  _: 'https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz'
+  ^2.0.8: 2.0.8
+ 2.0.8:
+  $: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==
+  _: 'https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.8.tgz'
   dependencies:
    forwarded: 0.2.0
    ipaddr.js: 1.9.1
@@ -1743,14 +2471,15 @@ pump:
    end-of-stream: ^1.1.0
    once: ^1.3.1
 qs:
- _latest: 6.14.0
+ _latest: 6.17.2
  _:
-  '^6.11.2,^6.14.0': 6.14.0
- 6.14.0:
-  $: sha512-YWWTjgABSKcvs/nWBi9PycY/JiPJqOD4JA6o9Sej2AtvSGarXxKC3OQSk4pAarbdQlKAh5D4FCQkJNkW+GAn3w==
-  _: 'https://registry.npmjs.org/qs/-/qs-6.14.0.tgz'
+  '^6.11.2,^6.16.0,^6.16.1': 6.17.2
+ 6.17.2:
+  $: sha512-bvpC1/FAyCs9N4zOou5SfKHfyzEnDadNuspMmBKFU7enxU6Mx2DMtDhXavBs2G3SC1SpyDhJkOk5InIIMMEksw==
+  _: 'https://registry.npmjs.org/qs/-/qs-6.17.2.tgz'
   dependencies:
-   side-channel: ^1.1.0
+   es-define-property: ^1.0.1
+   side-channel: ^1.1.1
 quick-format-unescaped:
  _latest: 4.0.4
  _:
@@ -1766,17 +2495,17 @@ range-parser:
   $: sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==
   _: 'https://registry.npmjs.org/range-parser/-/range-parser-1.2.1.tgz'
 raw-body:
- _latest: 3.0.1
+ _latest: 4.0.0
  _:
-  ^3.0.0: 3.0.1
- 3.0.1:
-  $: sha512-9G8cA+tuMS75+6G/TzW8OtLzmBDMo8p1JRxN5AZ+LAp8uxGA8V8GZm4GQ4/N5QNQEnLmg6SS7wyuSmbKepiKqA==
-  _: 'https://registry.npmjs.org/raw-body/-/raw-body-3.0.1.tgz'
+  '^3.0.0,^3.0.2': 3.0.2
+ 3.0.2:
+  $: sha512-K5zQjDllxWkf7Z5xJdV0/B0WTNqx6vxG70zJE4N0kBs4LovmEYWJzQGxC9bS9RAKu3bgM40lrd5zoLJ12MQ5BA==
+  _: 'https://registry.npmjs.org/raw-body/-/raw-body-3.0.2.tgz'
   dependencies:
-   bytes: 3.1.2
-   http-errors: 2.0.0
-   iconv-lite: 0.7.0
-   unpipe: 1.0.0
+   bytes: ~3.1.2
+   http-errors: ~2.0.1
+   iconv-lite: ~0.7.0
+   unpipe: ~1.0.0
 real-require:
  _latest: 0.2.0
  _:
@@ -1851,13 +2580,6 @@ router:
    is-promise: ^4.0.0
    parseurl: ^1.3.3
    path-to-regexp: ^8.0.0
-safe-buffer:
- _latest: 5.2.1
- _:
-  5.2.1: 5.2.1
- 5.2.1:
-  $: sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==
-  _: 'https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz'
 safe-stable-stringify:
  _latest: 2.5.0
  _:
@@ -1920,7 +2642,7 @@ serve-static:
 setprototypeof:
  _latest: 1.2.0
  _:
-  1.2.0: 1.2.0
+  ~1.2.0: 1.2.0
  1.2.0:
   $: sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==
   _: 'https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz'
@@ -1941,28 +2663,28 @@ shebang-regex:
   $: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==
   _: 'https://registry.npmjs.org/shebang-regex/-/shebang-regex-3.0.0.tgz'
 side-channel:
- _latest: 1.1.0
+ _latest: 1.1.1
  _:
-  ^1.1.0: 1.1.0
- 1.1.0:
-  $: sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==
-  _: 'https://registry.npmjs.org/side-channel/-/side-channel-1.1.0.tgz'
+  ^1.1.1: 1.1.1
+ 1.1.1:
+  $: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==
+  _: 'https://registry.npmjs.org/side-channel/-/side-channel-1.1.1.tgz'
   dependencies:
    es-errors: ^1.3.0
-   object-inspect: ^1.13.3
-   side-channel-list: ^1.0.0
+   object-inspect: ^1.13.4
+   side-channel-list: ^1.0.1
    side-channel-map: ^1.0.1
    side-channel-weakmap: ^1.0.2
 side-channel-list:
- _latest: 1.0.0
+ _latest: 1.0.1
  _:
-  ^1.0.0: 1.0.0
- 1.0.0:
-  $: sha512-FCLHtRD/gnpCiCHEiJLOwdmFP+wzCmDEkc9y7NsYxeF4u7Btsn1ZuwgwJGxImImHicJArLP4R0yX4c2KCrMrTA==
-  _: 'https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.0.tgz'
+  ^1.0.1: 1.0.1
+ 1.0.1:
+  $: sha512-mjn/0bi/oUURjc5Xl7IaWi/OJJJumuoJFQJfDDyO46+hBWsfaVM65TBHq2eoZBhzl9EchxOijpkbRC8SVBQU0w==
+  _: 'https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.1.tgz'
   dependencies:
    es-errors: ^1.3.0
-   object-inspect: ^1.13.3
+   object-inspect: ^1.13.4
 side-channel-map:
  _latest: 1.0.1
  _:
@@ -2041,16 +2763,12 @@ stackback:
   $: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==
   _: 'https://registry.npmjs.org/stackback/-/stackback-0.0.2.tgz'
 statuses:
- _latest: 2.0.2
+ _latest: 3.0.0
  _:
-  2.0.1: 2.0.1
-  ^2.0.1: 2.0.2
+  '^2.0.1,~2.0.2': 2.0.2
  2.0.2:
   $: sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==
   _: 'https://registry.npmjs.org/statuses/-/statuses-2.0.2.tgz'
- 2.0.1:
-  $: sha512-RwNA9Z/7PrK06rYLIzFMlaF+l73iwpzsqRIFgbMLbTcLD6cOao82TaWefPXQvB2fOC4AjuYSEndS7N/mTCbkdQ==
-  _: 'https://registry.npmjs.org/statuses/-/statuses-2.0.1.tgz'
 std-env:
  _latest: 3.10.0
  _:
@@ -2078,8 +2796,9 @@ string-width:
    is-fullwidth-code-point: ^3.0.0
    strip-ansi: ^6.0.1
 string-width-cjs:
+ _latest: 9.0.0
  _:
-  'npm:string-width@^4.2.0': 4.2.3
+  ^4.2.0: 4.2.3
  4.2.3:
   $: sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==
   _: 'https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz'
@@ -2103,8 +2822,9 @@ strip-ansi:
   dependencies:
    ansi-regex: ^5.0.1
 strip-ansi-cjs:
+ _latest: 8.0.0
  _:
-  'npm:strip-ansi@^6.0.1': 6.0.1
+  ^6.0.1: 6.0.1
  6.0.1:
   $: sha512-Y38VPSHcqkFrCpFnQ9vuSXmquuv5oXOKpGeT6aGrr3o3Gc9AlVa6JBfUSOCnbxGGZF+/0ooI7KrPuUSztUdU5A==
   _: 'https://registry.npmjs.org/strip-ansi/-/strip-ansi-6.0.1.tgz'
@@ -2212,7 +2932,7 @@ tinyspy:
 toidentifier:
  _latest: 1.0.1
  _:
-  1.0.1: 1.0.1
+  ~1.0.1: 1.0.1
  1.0.1:
   $: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==
   _: 'https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz'
@@ -2237,14 +2957,14 @@ tsx:
   optionalDependencies:
    fsevents: ~2.3.3
 type-is:
- _latest: 2.0.1
+ _latest: 3.0.0
  _:
-  '^2.0.0,^2.0.1': 2.0.1
- 2.0.1:
-  $: sha512-OZs6gsjF4vMp32qrCbiVSkrFmXtG/AZhY3t0iAMrMBiAZyV9oALtXO8hsrHbMXF9x6L3grlFuwW2oAz7cav+Gw==
-  _: 'https://registry.npmjs.org/type-is/-/type-is-2.0.1.tgz'
+  ^2.1.0: 2.1.0
+ 2.1.0:
+  $: sha512-faYHw0anBbc/kWF3zFTEnxSFOAGUX9GFbOBthvDdLsIlEoWOFOtS0zgCiQYwIskL9iGXZL3kAXD8OoZ4GmMATA==
+  _: 'https://registry.npmjs.org/type-is/-/type-is-2.1.0.tgz'
   dependencies:
-   content-type: ^1.0.5
+   content-type: ^2.0.0
    media-typer: ^1.1.0
    mime-types: ^3.0.0
 typescript:
@@ -2265,7 +2985,7 @@ undici-types:
 unpipe:
  _latest: 1.0.0
  _:
-  1.0.0: 1.0.0
+  ~1.0.0: 1.0.0
  1.0.0:
   $: sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==
   _: 'https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz'
@@ -2378,8 +3098,9 @@ wrap-ansi:
    string-width: ^5.0.1
    strip-ansi: ^7.0.1
 wrap-ansi-cjs:
+ _latest: 11.0.0
  _:
-  'npm:wrap-ansi@^7.0.0': 7.0.0
+  ^7.0.0: 7.0.0
  7.0.0:
   $: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==
   _: 'https://registry.npmjs.org/wrap-ansi/-/wrap-ansi-7.0.0.tgz'
@@ -2405,17 +3126,17 @@ yaml:
 zod:
  _latest: 4.1.12
  _:
-  '^3.23.0,^3.23.8': 3.25.76
+  '^3.23.0,^3.25 || ^4.0': 3.25.76
  3.25.76:
   top: 1
   $: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==
   _: 'https://registry.npmjs.org/zod/-/zod-3.25.76.tgz'
 zod-to-json-schema:
- _latest: 3.24.6
+ _latest: 3.25.2
  _:
-  ^3.24.1: 3.24.6
- 3.24.6:
-  $: sha512-h/z3PKvcTcTetyjl1fkj79MHNEjm+HpD6NXheWjzOekY7kV+lwDYnHw+ivHkijnCSMz1yJaWBD9vu/Fcmk+vEg==
-  _: 'https://registry.npmjs.org/zod-to-json-schema/-/zod-to-json-schema-3.24.6.tgz'
+  ^3.25.1: 3.25.2
+ 3.25.2:
+  $: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==
+  _: 'https://registry.npmjs.org/zod-to-json-schema/-/zod-to-json-schema-3.25.2.tgz'
   peerDependencies:
-   zod: ^3.24.1
+   zod: '^3.25.28 || ^4'
