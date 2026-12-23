@@ -69,6 +69,8 @@ The old `$XDG_CONFIG_HOME/mcpu/data.json` is no longer read or written. Existing
 ```
 
 Writers update only their own entry: read the file, change one key, write it back atomically.
+`issuer` is the authorization server the client and tokens belong to. The MCP SDK rejects tokens without it, so the CLI adds it back from metadata on load. Secrets never carry it.
+On logout, an entry whose secrets held a `clientSecret` also drops `clientId`, since the ID is useless without its secret.
 `loggedIn` is true when the secrets file holds tokens for that entry. Logout deletes the secrets entry, sets `loggedIn` false, and drops `tokensExpireAt`.
 
 ### OAuth flow (both implementations)
@@ -82,10 +84,10 @@ Writers update only their own entry: read the file, change one key, write it bac
 ## Activity log
 
 Each mcpu CLI run appends events to `$XDG_STATE_HOME/mcpu/activity.jsonl` (default `~/.local/state/mcpu`).
-One JSON object per line: `{ ts, pid, cwd, type: "call"|"error"|"stderr"|"connect"|"disconnect", server, tool?, durationMs?, ok?, message? }`.
+One JSON object per line, `ts` in epoch milliseconds: `{ ts, pid, cwd, type: "call"|"error"|"stderr"|"connect"|"disconnect", server, tool?, durationMs?, ok?, message? }`.
 The file rotates to `activity.1.jsonl` at 5 MB. The dashboard tails it.
 
 ## Daemon notification
 
-After the dashboard changes a config file or OAuth state, it lists `$XDG_DATA_HOME/mcpu/daemon.*.json` and asks each live daemon to reload.
+After the dashboard changes a config file or OAuth state, it lists `$XDG_DATA_HOME/mcpu/daemon.*.json` and sends each live daemon `POST http://127.0.0.1:<port>/api/daemon/_reload` (no body).
 Daemons then pick up new config and read tokens from the store on their next connect.
