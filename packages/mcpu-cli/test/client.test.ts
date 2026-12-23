@@ -468,6 +468,15 @@ describe('MCPClient', () => {
       await connection.oauthFlow!.saveTokens(refreshed);
 
       expect(saveOAuthData).toHaveBeenCalledWith('remote', expect.objectContaining({ tokens: refreshed }));
+      // No expires_in means no stored expiry
+      expect(vi.mocked(saveOAuthData).mock.calls[0][1].tokensExpireAt).toBeUndefined();
+
+      vi.mocked(saveOAuthData).mockClear();
+      const before = Date.now();
+      await connection.oauthFlow!.saveTokens({ ...refreshed, expires_in: 60 });
+      const expireAt = Date.parse(vi.mocked(saveOAuthData).mock.calls[0][1].tokensExpireAt!);
+      expect(expireAt).toBeGreaterThanOrEqual(before + 60_000);
+      expect(expireAt).toBeLessThanOrEqual(Date.now() + 60_000);
       await client.disconnect(connection);
     });
 

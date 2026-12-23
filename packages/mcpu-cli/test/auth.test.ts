@@ -39,6 +39,13 @@ describe('auth status', () => {
     });
   });
 
+  it('prefers the stored absolute expiry over updatedAt', () => {
+    const entry: OAuthServerData = {
+      serverUrl: URL_A, tokens, updatedAt: '2026-01-01T05:00:00.000Z', tokensExpireAt: '2026-01-01T01:00:00.000Z',
+    };
+    expect(toAuthStatus('a', URL_A, entry).expiresAt).toBe('2026-01-01T01:00:00.000Z');
+  });
+
   it('omits expiresAt when tokens have no expires_in, and falls back to the token scope', () => {
     const entry: OAuthServerData = {
       serverUrl: URL_A,

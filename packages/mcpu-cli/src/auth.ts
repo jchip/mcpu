@@ -39,7 +39,11 @@ export function toAuthStatus(server: string, url: string, entry?: OAuthServerDat
   if (scope) status.scope = scope;
   if (entry.updatedAt) status.updatedAt = entry.updatedAt;
 
-  // expires_in is relative to when the tokens were saved.
+  if (entry.tokensExpireAt) {
+    status.expiresAt = entry.tokensExpireAt;
+    return status;
+  }
+  // Older entries: expires_in is relative to the last save, so this may run late.
   const savedAt = Date.parse(entry.updatedAt);
   if (tokens?.expires_in !== undefined && !Number.isNaN(savedAt)) {
     status.expiresAt = new Date(savedAt + tokens.expires_in * 1000).toISOString();

@@ -116,6 +116,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   private started = false;
   private clientInfo?: OAuthClientInformationMixed;
   private savedTokens?: OAuthTokens;
+  private tokensExpireAt?: string;
   private verifier?: string;
   private expectedState?: string;
   private authCodeResolve?: (code: string) => void;
@@ -181,6 +182,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
     }
     if (persistedData?.tokens) {
       this.savedTokens = persistedData.tokens;
+      this.tokensExpireAt = persistedData.tokensExpireAt;
     }
 
     // Servers that accept URL client IDs use the hosted document; others fall back to registration.
@@ -232,6 +234,9 @@ class OAuthAuthFlow implements OAuthClientProvider {
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
     this.savedTokens = tokens;
+    this.tokensExpireAt = tokens.expires_in !== undefined
+      ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
+      : undefined;
     // Persist right away so refreshed tokens survive the process.
     await saveOAuthData(this.serverName, this.getPersistedData(this.serverUrl));
   }
@@ -304,6 +309,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
       serverUrl,
       clientInformation: this.clientInfo,
       tokens: this.savedTokens,
+      tokensExpireAt: this.tokensExpireAt,
       redirectUri: this.redirectUri,
       scope: this.metadata.scope,
       tokenEndpointAuthMethod: this.metadata.token_endpoint_auth_method as 'client_secret_basic' | 'client_secret_post' | 'none' | undefined,

@@ -11,6 +11,8 @@ export interface OAuthServerData {
   redirectUri?: string;
   scope?: string;
   tokenEndpointAuthMethod?: 'client_secret_basic' | 'client_secret_post' | 'none';
+  // Absolute access token expiry, fixed when the tokens were issued.
+  tokensExpireAt?: string;
   updatedAt: string;
 }
 
