@@ -81,7 +81,12 @@ pub struct Http {
 
 impl Http {
     pub fn new() -> Http {
-        let config = rune_http::ClientConfig::new().connect_timeout(Some(Duration::from_secs(10))).timeout(Some(Duration::from_secs(30))).user_agent("mcpu-dashboard");
+        Http::with_timeouts(Duration::from_secs(10), Duration::from_secs(30))
+    }
+
+    /// `total` covers connect, headers and body.
+    pub fn with_timeouts(connect: Duration, total: Duration) -> Http {
+        let config = rune_http::ClientConfig::new().connect_timeout(Some(connect)).timeout(Some(total)).user_agent("mcpu-dashboard");
         let mut client = rune_http::Client::with_config(config);
         if let Ok(tls) = native_tls::TlsConnector::new() {
             client = client.with_tls(Arc::new(NativeTls(tls)));
@@ -90,6 +95,15 @@ impl Http {
     }
 
     pub fn send(&self, method: Method, url: &str, headers: &[(&str, String)], body: Option<Vec<u8>>) -> Result<Resp, String> {
+        self.send_with(method, url, headers, body, true)
+    }
+
+    /// Like [`Self::send`], but the body is left unread (it may be an open event stream).
+    pub fn send_head(&self, method: Method, url: &str, headers: &[(&str, String)], body: Option<Vec<u8>>) -> Result<Resp, String> {
+        self.send_with(method, url, headers, body, false)
+    }
+
+    fn send_with(&self, method: Method, url: &str, headers: &[(&str, String)], body: Option<Vec<u8>>, read_body: bool) -> Result<Resp, String> {
         let mut req = Request::new(method, url.to_owned());
         for (k, v) in headers {
             req = req.header(*k, v.clone());
@@ -100,7 +114,7 @@ impl Http {
         let resp = self.client.send(&req).map_err(|e| format!("{url}: {e}"))?;
         let status = resp.status();
         let www_authenticate = resp.header("www-authenticate").map(str::to_owned);
-        let body = resp.read_to_end_limited(MAX_BODY).map_err(|e| format!("{url}: {e}"))?;
+        let body = if read_body { resp.read_to_end_limited(MAX_BODY).map_err(|e| format!("{url}: {e}"))? } else { Vec::new() };
         Ok(Resp { status, www_authenticate, body })
     }
 

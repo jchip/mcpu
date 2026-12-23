@@ -13,6 +13,7 @@ mod format;
 mod net;
 mod notify;
 mod oauth;
+mod probe;
 mod scan;
 mod settings;
 mod state;
@@ -28,6 +29,7 @@ use rune::{App, AppSpec, Tx, WakeKey, Waker};
 use crate::cli::ProcessRunner;
 use crate::oauth::OAuth;
 use crate::oauth::store::Store;
+use crate::probe::HttpProber;
 use crate::settings::Settings;
 use crate::state::{AuthAction, AuthJob, Services, State, Tab};
 use crate::targets::Paths;
@@ -71,6 +73,12 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Servers);
         s.reveal = true;
     }),
+    ("servers-checking", |s| {
+        fixtures(s, Tab::Servers);
+        for v in s.probes.values_mut() {
+            *v = None;
+        }
+    }),
     ("servers-login", |s| {
         fixtures(s, Tab::Servers);
         let key = oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
@@ -83,6 +91,24 @@ const SCENES: &[Scene] = &[
             form.fields[0].edit = rune::TextEdit::new("/tmp/notes.txt");
         }
         s.execute();
+    }),
+    ("tools-running", |s| {
+        tool_scene(s, "filesystem", 0);
+        let _ = s.limit();
+        s.running = true;
+    }),
+    ("tools-timeout", |s| {
+        tool_scene(s, "filesystem", 0);
+        s.result = Some(Err(cli::Fail::TimedOut(s.settings.tool_timeout())));
+    }),
+    ("tools-cancelled", |s| {
+        tool_scene(s, "filesystem", 0);
+        s.result = Some(Err(cli::Fail::Cancelled));
+    }),
+    ("tools-listing", |s| {
+        fixtures(s, Tab::Tools);
+        s.tool_server = Some("filesystem".to_owned());
+        let _ = s.limit();
     }),
     ("tools-json", |s| tool_scene(s, "filesystem", 1)),
     ("tools-error", |s| {
@@ -117,7 +143,11 @@ fn new_state() -> State {
         Ok(settings) => (settings, Some(file), None),
         Err(e) => (Settings::defaults(&paths), None, Some(format!("Settings not loaded, changes will not be saved: {e}"))),
     };
-    let services = Services { runner: Box::new(ProcessRunner), auth: Box::new(OAuth::new(Store::new(&paths.config_home))) };
+    let services = Services {
+        runner: Box::new(ProcessRunner),
+        auth: Box::new(OAuth::new(Store::new(&paths.config_home))),
+        prober: Box::new(HttpProber::new()),
+    };
     let mut s = State::new(services, paths, settings, path);
     s.notice = notice;
     s

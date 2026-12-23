@@ -53,8 +53,8 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - Its **sources** are the files mcpu would load, highest priority first: the `--config` file, the project's `config.local.json` and `config.json`, then `$XDG_CONFIG_HOME/mcpu/config.json`.
 - Targets come from the user config, a scan of the scan folders, and the recent list. Targets with the same sources show once.
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
-- **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans and re-reads the active config.
-- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu? }`. A file that fails to parse is left alone and nothing is saved.
+- **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans, re-reads the active config and probes its servers again.
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs? }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views
 
@@ -65,7 +65,9 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - `enabled: false` skips an entry but leaves a lower-priority entry of the same name, as in the CLI.
 - Header and env values are masked by default. **Show secrets** reveals them.
 - HTTP servers get OAuth controls unless they set a credential header (`authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, `x-auth-token`, `x-access-token`). Websocket and stdio servers have none.
-- Status comes from `oauth.json` only, re-read when it changes. Login is cancellable and shows the authorization URL while it waits.
+- Status comes from `oauth.json`, re-read when it changes. Login is cancellable and shows the authorization URL while it waits.
+- A server not logged in gets an auth probe off the UI thread, cached per URL for the session. It GETs RFC 9728 resource metadata (path-aware, then root). Without it, it POSTs an unauthenticated `initialize` with a 5 s limit and reads only the status.
+- Probe results: metadata or a 401 shows **Log in**; a 2xx shows **No login needed**; a network error shows **Unreachable** with **Retry** and still offers **Log in**. Other statuses offer **Log in**. Probes never send stored tokens or configured headers.
 
 ### Tool browser
 
@@ -73,6 +75,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - Calls run `mcpu [--config=<file>] --json call <server> <tool> --<key>:object=<json> ...`. The `:object` type makes the CLI `JSON.parse` each value, so any JSON value passes through.
 - The CLI runs in the project dir for project targets and in `$HOME` otherwise. File targets add `--config=<path>`.
 - `mcpu` comes from `PATH` unless Settings names another program.
+- Listing and calls time out after 120 s by default (Settings, `toolTimeoutSecs`) and have **Cancel**. mcpu runs in its own process group. On timeout or cancel the group gets SIGTERM, then SIGKILL after 2 s, so the stdio servers mcpu started stop too.
 - The form covers string, number, integer, boolean and enum properties. Other schemas fall back to a JSON textarea.
 
 ### Activity
@@ -107,7 +110,8 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - `src/config.rs`: config parsing and merging, and the credential-header rule.
 - `src/oauth/`: the flow (`mod.rs`), the store (`store.rs`), and tests against a mock authorization server.
 - `src/net.rs`: blocking HTTP over `rune-http` with native TLS.
-- `src/cli.rs`: locating mcpu, building its arguments, and parsing its output.
+- `src/cli.rs`: locating mcpu, building its arguments, running it with a timeout and cancel, and parsing its output.
+- `src/probe.rs`: the per-server auth probe.
 - `src/activity.rs`: the activity log tail.
 - `src/notify.rs`: the daemon reload notice.
 - `src/state.rs`: app state; jobs run on background threads and land in `poll`.

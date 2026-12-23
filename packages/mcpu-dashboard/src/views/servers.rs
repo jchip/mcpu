@@ -6,6 +6,7 @@ use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Swi
 use super::{card, hint, load_error, mono, muted, scroll_body};
 use crate::config::{ServerConfig, Transport};
 use crate::format::{duration, now_ms, parse_iso, shown};
+use crate::probe::Probe;
 use crate::state::{AuthAction, State};
 
 pub fn view(s: &State, k: &Kit) -> El {
@@ -54,6 +55,11 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         Transport::WebSocket { url } => (url.clone(), None, None),
     };
     let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(mono(k, target).color(c.text_muted));
+    if let Some((url, _)) = server.oauth_target()
+        && let Some(Some(Probe::Unreachable(e))) = s.probe(url)
+    {
+        card = card.child(hint(k, format!("Could not reach the server: {e}")).key(format!("probe-error-{}", server.name)));
+    }
     for (title, values) in [("Headers", headers), ("Env", env)] {
         let Some(values) = values.filter(|v| !v.is_empty()) else { continue };
         let mut list = col().gap(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint));
@@ -88,12 +94,17 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         let when = if expired { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
         head = head.child(hint(k, when).key(format!("expiry-{server}")));
     }
-    let badge = match (logged_in, expired) {
-        (true, false) => Badge::new("Logged in").variant(BadgeVariant::Success),
-        (true, true) => Badge::new("Expired").variant(BadgeVariant::Warning),
+    // The probe only matters when not logged in.
+    let probe = if logged_in { None } else { s.probe(url) };
+    let badge = match (logged_in, expired, probe) {
+        (true, false, _) => Badge::new("Logged in").variant(BadgeVariant::Success),
+        (true, true, _) => Badge::new("Expired").variant(BadgeVariant::Warning),
+        (_, _, Some(None)) => Badge::new("Checking…").variant(BadgeVariant::Subtle),
+        (_, _, Some(Some(Probe::Open))) => Badge::new("No login needed").variant(BadgeVariant::Success),
+        (_, _, Some(Some(Probe::Unreachable(_)))) => Badge::new("Unreachable").variant(BadgeVariant::Warning),
         _ => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
     };
-    head = head.child(badge.build(k));
+    head = head.child(badge.build(k).key(format!("auth-state-{server}")));
 
     let (name, key) = (server.to_owned(), format!("auth-{server}"));
     if let Some(job) = s.auth_job(server, url) {
@@ -116,8 +127,15 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
                 small("Refresh", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&n, AuthAction::Refresh)).build(k).key(format!("refresh-{server}")),
             );
         }
-        head.child(small("Log out", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout)).build(k).key(key))
-    } else {
-        head.child(small("Log in", ButtonVariant::Contrast).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Login)).build(k).key(key))
+        return head.child(small("Log out", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout)).build(k).key(key));
     }
+    match probe {
+        Some(None) | Some(Some(Probe::Open)) => return head,
+        Some(Some(Probe::Unreachable(_))) => {
+            let u = url.to_owned();
+            head = head.child(small("Retry", ButtonVariant::Ghost).on_press(move |s: &mut State| s.retry_probe(&u)).build(k).key(format!("retry-{server}")));
+        }
+        _ => {}
+    }
+    head.child(small("Log in", ButtonVariant::Contrast).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Login)).build(k).key(key))
 }

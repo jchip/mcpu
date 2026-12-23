@@ -17,11 +17,20 @@ pub struct Settings {
     /// The mcpu program; unset means `mcpu` on `PATH`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcpu: Option<String>,
+    /// Seconds a tool listing or call may take; unset means [`DEFAULT_TIMEOUT_SECS`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_timeout_secs: Option<u64>,
 }
+
+pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
 impl Settings {
     pub fn defaults(paths: &Paths) -> Settings {
         Settings { scan_folders: vec![paths.home.join("dev")], ..Settings::default() }
+    }
+
+    pub fn tool_timeout(&self) -> u64 {
+        self.tool_timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS)
     }
 
     /// A missing file gives the defaults.
@@ -72,7 +81,9 @@ mod tests {
         s.scan_folders.push("/work".into());
         s.touch_recent(&Target::Project("/a".into()));
         s.touch_recent(&Target::File("/b.json".into()));
+        s.tool_timeout_secs = Some(30);
         s.save(&file).unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains(r#""toolTimeoutSecs": 30"#));
         assert_eq!(Settings::load(&file, &paths), Ok(s));
 
         std::fs::write(&file, "{ nope").unwrap();

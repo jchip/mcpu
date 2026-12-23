@@ -5,10 +5,11 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
 
 use super::{card, hint, mono, muted, scroll_body};
 use crate::scan;
+use crate::settings::DEFAULT_TIMEOUT_SECS;
 use crate::state::State;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(scan_folders(s, k)).child(hint(
+    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(timeout(s, k)).child(scan_folders(s, k)).child(hint(
         k,
         match &s.settings_path {
             Some(p) => format!("Settings are saved in {}.", s.paths.tilde(p)),
@@ -55,6 +56,30 @@ fn mcpu(s: &State, k: &Kit) -> El {
         .child(hint(k, "The tool browser runs this program. Leave empty to use mcpu from PATH."))
         .child(row().w_full().gap(8.0).items_center().child(input).child(save))
         .child(hint(k, status).key("mcpu-status"))
+}
+
+fn timeout(s: &State, k: &Kit) -> El {
+    let input = TextInput::new(&s.timeout_edit)
+        .label("Tool timeout")
+        .placeholder(DEFAULT_TIMEOUT_SECS.to_string())
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.timeout_edit)
+        .on_submit(|s: &mut State, _: &mut Tx| s.save_timeout())
+        .build(k)
+        .key("timeout-input")
+        .grow(1.0)
+        .min_w(0.0);
+    let save = Button::new("Save").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.save_timeout()).build(k).key("timeout-save");
+    let status = match &s.timeout_error {
+        Some(e) => hint(k, e.clone()).color(k.c.danger.fg),
+        None => hint(k, format!("Using {} s.", s.settings.tool_timeout())),
+    };
+    card(k)
+        .key("timeout")
+        .child(text("Tool timeout (seconds)").font(k.ty.ui_medium).color(k.c.text_base))
+        .child(hint(k, format!("Tool listing and calls stop after this long. mcpu and the servers it started are stopped too. Leave empty for {DEFAULT_TIMEOUT_SECS} s.")))
+        .child(row().w_full().gap(8.0).items_center().child(input).child(save))
+        .child(status.key("timeout-status"))
 }
 
 fn scan_folders(s: &State, k: &Kit) -> El {

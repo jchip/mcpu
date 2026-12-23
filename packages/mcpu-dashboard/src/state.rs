@@ -11,11 +11,12 @@ use std::time::SystemTime;
 use rune::{TextEdit, Waker};
 
 use crate::activity::{self, ActivityEvent, ActivityLog, Cursor};
-use crate::cli::{self, Cli, Runner, Tool};
+use crate::cli::{self, Cli, Fail, Limit, Runner, Tool};
 use crate::config::{self, Loaded};
 use crate::form::Form;
-use crate::oauth::store::{Meta, Store, entry_key};
+use crate::oauth::store::{Meta, Store, entry_key, normalize_url};
 use crate::oauth::{Auth, LoginReq};
+use crate::probe::{Probe, Prober};
 use crate::scan::{self, ScanResult};
 use crate::settings::Settings;
 use crate::targets::{ConfigEntry, Paths, Target, collect};
@@ -30,10 +31,11 @@ pub enum Tab {
 
 pub const TABS: [(Tab, &str); 4] = [(Tab::Servers, "Servers & auth"), (Tab::Tools, "Tool browser"), (Tab::Activity, "Activity"), (Tab::Settings, "Settings")];
 
-/// The outside world background jobs use: the process runner and OAuth.
+/// The outside world background jobs use: the process runner, OAuth and the auth probe.
 pub struct Services {
     pub runner: Box<dyn Runner>,
     pub auth: Box<dyn Auth>,
+    pub prober: Box<dyn Prober>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,9 +59,11 @@ pub enum Msg {
     Scanned(u64, ScanResult),
     LoginUrl(String, String),
     AuthDone(String, String, AuthAction, Result<(), String>),
+    /// A probe result by normalized server URL.
+    Probed(String, Probe),
     /// Tool answers carry the tool generation they were asked under.
-    Tools(u64, Result<Vec<Tool>, String>),
-    Called(u64, Result<String, String>),
+    Tools(u64, Result<Vec<Tool>, Fail>),
+    Called(u64, Result<String, Fail>),
     Activity(Vec<ActivityEvent>, Cursor),
 }
 
@@ -113,17 +117,23 @@ pub struct State {
     pub auth: Result<BTreeMap<String, Meta>, String>,
     auth_mtime: Option<SystemTime>,
     pub auth_jobs: BTreeMap<String, AuthJob>,
+    /// Auth probes by normalized server URL, kept for the session. `None` while checking.
+    pub probes: BTreeMap<String, Option<Probe>>,
 
     /// The mcpu program, if found.
     pub mcpu: Option<PathBuf>,
     pub mcpu_edit: TextEdit,
     pub tool_server: Option<String>,
-    pub tools: Option<Result<Vec<Tool>, String>>,
+    pub tools: Option<Result<Vec<Tool>, Fail>>,
     tools_gen: u64,
     pub tool: Option<usize>,
     pub form: Option<Form>,
     pub running: bool,
-    pub result: Option<Result<String, String>>,
+    pub result: Option<Result<String, Fail>>,
+    /// Cancels the tool listing or call in flight.
+    run_cancel: Option<Arc<AtomicBool>>,
+    pub timeout_edit: TextEdit,
+    pub timeout_error: Option<String>,
 
     pub activity: ActivityLog,
     activity_inflight: bool,
@@ -138,6 +148,7 @@ impl State {
         let (tx, rx) = channel();
         let mcpu = cli::locate(settings.mcpu.as_deref(), &paths);
         let mcpu_edit = TextEdit::new(settings.mcpu.clone().unwrap_or_default());
+        let timeout_edit = TextEdit::new(settings.tool_timeout_secs.map(|n| n.to_string()).unwrap_or_default());
         let mut s = State {
             services: Arc::new(services),
             sync: false,
@@ -163,6 +174,7 @@ impl State {
             auth: Ok(BTreeMap::new()),
             auth_mtime: None,
             auth_jobs: BTreeMap::new(),
+            probes: BTreeMap::new(),
             mcpu,
             mcpu_edit,
             tool_server: None,
@@ -172,6 +184,9 @@ impl State {
             form: None,
             running: false,
             result: None,
+            run_cancel: None,
+            timeout_edit,
+            timeout_error: None,
             activity: ActivityLog::default(),
             activity_inflight: false,
             next_poll_at: 0.0,
@@ -199,6 +214,14 @@ impl State {
             let msg = job(&services, &post);
             post.send(msg);
         });
+    }
+
+    /// Runs jobs inline from now on and drops answers of jobs already started (fixtures).
+    pub fn run_inline(&mut self) {
+        self.sync = true;
+        (self.tx, self.rx) = channel();
+        self.probes.clear();
+        self.probe_servers();
     }
 
     /// Applies every message that has arrived. True when anything did.
@@ -241,8 +264,15 @@ impl State {
                 self.refresh_auth();
                 self.notify_daemons();
             }
-            Msg::Tools(generation, r) if generation == self.tools_gen => self.tools = Some(r),
+            Msg::Probed(url, probe) => {
+                self.probes.insert(url, Some(probe));
+            }
+            Msg::Tools(generation, r) if generation == self.tools_gen => {
+                self.run_cancel = None;
+                self.tools = Some(r);
+            }
             Msg::Called(generation, r) if generation == self.tools_gen => {
+                self.run_cancel = None;
                 self.running = false;
                 self.result = Some(r);
             }
@@ -283,6 +313,7 @@ impl State {
     /// Makes `entry` active and loads its servers.
     fn set_active(&mut self, entry: ConfigEntry) {
         self.active = Some(entry);
+        self.tools_gen += 1;
         self.tool_server = None;
         self.tools = None;
         self.clear_tool();
@@ -296,6 +327,14 @@ impl State {
             self.loaded = config::load(&active.sources);
         }
         self.refresh_auth();
+        self.probe_servers();
+    }
+
+    /// Reloads and probes the active target's servers again.
+    pub fn refresh(&mut self) {
+        self.probes.clear();
+        self.rescan();
+        self.reload();
     }
 
     pub fn is_active(&self, entry: &ConfigEntry) -> bool {
@@ -363,6 +402,24 @@ impl State {
         self.save_settings();
     }
 
+    /// Saves the typed tool timeout in seconds; empty means the default.
+    pub fn save_timeout(&mut self) {
+        let text = self.timeout_edit.text.trim();
+        if text.is_empty() {
+            self.settings.tool_timeout_secs = None;
+        } else {
+            match text.parse::<u64>() {
+                Ok(n) if n > 0 => self.settings.tool_timeout_secs = Some(n),
+                _ => {
+                    self.timeout_error = Some("Enter a whole number of seconds, 1 or more.".into());
+                    return;
+                }
+            }
+        }
+        self.timeout_error = None;
+        self.save_settings();
+    }
+
     fn save_settings(&mut self) {
         if let Some(path) = &self.settings_path
             && let Err(e) = self.settings.save(path)
@@ -404,6 +461,41 @@ impl State {
         self.auth_jobs.get(&entry_key(server, url))
     }
 
+    /// Probes HTTP servers that are not logged in and not probed yet, off the UI thread.
+    fn probe_servers(&mut self) {
+        let urls: Vec<String> = self
+            .loaded
+            .servers
+            .iter()
+            .filter_map(|sv| sv.oauth_target().map(|(url, _)| (sv.name.as_str(), url)))
+            .filter(|(name, url)| !self.auth_meta(name, url).is_some_and(|m| m.logged_in))
+            .map(|(_, url)| url.to_owned())
+            .collect();
+        for url in urls {
+            self.start_probe(&url);
+        }
+    }
+
+    fn start_probe(&mut self, url: &str) {
+        let key = normalize_url(url);
+        if self.probes.contains_key(&key) {
+            return;
+        }
+        self.probes.insert(key.clone(), None);
+        let url = url.to_owned();
+        self.run(move |svc, _| Msg::Probed(key, svc.prober.probe(&url)));
+    }
+
+    pub fn retry_probe(&mut self, url: &str) {
+        self.probes.remove(&normalize_url(url));
+        self.start_probe(url);
+    }
+
+    /// `None`: not probed. `Some(None)`: checking.
+    pub fn probe(&self, url: &str) -> Option<&Option<Probe>> {
+        self.probes.get(&normalize_url(url))
+    }
+
     pub fn start_auth(&mut self, server: &str, action: AuthAction) {
         let Some(req) = self.login_req(server) else { return };
         let key = req.key();
@@ -440,6 +532,31 @@ impl State {
         Some(Cli::new(self.mcpu.clone()?, &self.active.as_ref()?.target, &self.paths))
     }
 
+    /// A fresh limit for a new listing or call; any earlier one is cancelled.
+    pub(crate) fn limit(&mut self) -> Limit {
+        self.stop_run();
+        let limit = Limit::new(std::time::Duration::from_secs(self.settings.tool_timeout()));
+        self.run_cancel = Some(limit.cancel.clone());
+        limit
+    }
+
+    fn stop_run(&mut self) {
+        if let Some(flag) = self.run_cancel.take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Cancels the listing or call in flight; its answer comes back as cancelled.
+    pub fn cancel_run(&mut self) {
+        if let Some(flag) = &self.run_cancel {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn cancelling(&self) -> bool {
+        self.run_cancel.as_ref().is_some_and(|f| f.load(Ordering::Relaxed))
+    }
+
     pub fn refresh_tools(&mut self, server: String) {
         self.tools_gen += 1;
         self.tool_server = Some(server.clone());
@@ -449,8 +566,8 @@ impl State {
             self.tools = Some(Err("mcpu was not found. Set its path in Settings.".into()));
             return;
         };
-        let generation = self.tools_gen;
-        self.run(move |svc, _| Msg::Tools(generation, cli.tools(&*svc.runner, &server)));
+        let (generation, limit) = (self.tools_gen, self.limit());
+        self.run(move |svc, _| Msg::Tools(generation, cli.tools(&*svc.runner, &server, &limit)));
     }
 
     pub fn select_tool(&mut self, index: usize) {
@@ -466,6 +583,7 @@ impl State {
         self.form = None;
         self.result = None;
         self.running = false;
+        self.stop_run();
     }
 
     pub fn selected_tool(&self) -> Option<&Tool> {
@@ -481,12 +599,12 @@ impl State {
         };
         let tool = tool.name.clone();
         match form.params() {
-            Err(msg) => self.result = Some(Err(msg)),
+            Err(msg) => self.result = Some(Err(msg.into())),
             Ok(params) => {
                 self.running = true;
                 self.result = None;
-                let generation = self.tools_gen;
-                self.run(move |svc, _| Msg::Called(generation, cli.call(&*svc.runner, &server, &tool, &params)));
+                let (generation, limit) = (self.tools_gen, self.limit());
+                self.run(move |svc, _| Msg::Called(generation, cli.call(&*svc.runner, &server, &tool, &params, &limit)));
             }
         }
     }
@@ -530,7 +648,7 @@ mod tests {
     fn fixtures_load_user_servers_auth_and_activity() {
         let s = State::with_fixtures();
         assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&Target::User));
-        assert_eq!(s.server_names(), ["filesystem", "github", "linear", "internal-api", "figma", "events"]);
+        assert_eq!(s.server_names(), ["filesystem", "github", "linear", "internal-api", "figma", "events", "figma-desktop", "notion", "staging"]);
         let linear = s.auth_meta("linear", "https://mcp.linear.app/mcp").unwrap();
         assert!(linear.logged_in);
         assert!(s.login_req("internal-api").is_none(), "credential header: no OAuth");
@@ -571,11 +689,11 @@ mod tests {
         s.execute();
         assert_eq!(s.result, Some(Ok(fixtures::CALL_OUTPUT.into())));
         s.refresh_tools("github".into());
-        assert!(matches!(&s.tools, Some(Err(e)) if e.contains("failed to start")));
+        assert!(matches!(&s.tools, Some(Err(e)) if e.to_string().contains("failed to start")));
 
         s.mcpu = None;
         s.refresh_tools("filesystem".into());
-        assert!(matches!(&s.tools, Some(Err(e)) if e.contains("not found")));
+        assert!(matches!(&s.tools, Some(Err(e)) if e.to_string().contains("not found")));
     }
 
     #[test]
@@ -621,5 +739,68 @@ mod tests {
         s.save_mcpu();
         assert_eq!(s.mcpu, Some(s.paths.home.join("bin/mcpu")));
         assert_eq!(s.settings.mcpu.as_deref(), Some("~/bin/mcpu"));
+    }
+
+    #[test]
+    fn probes_skip_logged_in_servers_and_are_cached() {
+        let mut s = State::with_fixtures();
+        let got = |s: &State, url: &str| s.probe(url).cloned();
+        assert_eq!(got(&s, "https://mcp.linear.app/mcp"), None, "logged in: no probe");
+        assert_eq!(got(&s, "https://mcp.figma.com/mcp"), None, "expired but logged in: no probe");
+        assert_eq!(got(&s, "https://mcp.internal.example/mcp"), None, "credential header: no probe");
+        assert_eq!(got(&s, "http://127.0.0.1:3845/mcp"), Some(Some(Probe::Open)));
+        assert_eq!(got(&s, "https://mcp.notion.com/mcp"), Some(Some(Probe::Login { metadata: None })));
+        assert!(matches!(got(&s, "https://mcp.staging.example/mcp"), Some(Some(Probe::Unreachable(_)))));
+
+        // Cached for the session: selecting again keeps the answer.
+        s.probes.insert(normalize_url("https://mcp.notion.com/mcp"), Some(Probe::Open));
+        s.select_config(3);
+        s.select_config(0);
+        assert_eq!(got(&s, "https://mcp.notion.com/mcp"), Some(Some(Probe::Open)));
+        s.retry_probe("https://mcp.notion.com/mcp");
+        assert_eq!(got(&s, "https://mcp.notion.com/mcp"), Some(Some(Probe::Login { metadata: None })));
+        s.probes.insert(normalize_url("https://mcp.notion.com/mcp"), Some(Probe::Open));
+        s.refresh();
+        assert_eq!(got(&s, "https://mcp.notion.com/mcp"), Some(Some(Probe::Login { metadata: None })), "refresh probes again");
+    }
+
+    #[test]
+    fn timeout_setting_validates_and_feeds_the_limit() {
+        let mut s = State::with_fixtures();
+        assert_eq!(s.settings.tool_timeout(), crate::settings::DEFAULT_TIMEOUT_SECS);
+        s.timeout_edit = TextEdit::new("abc");
+        s.save_timeout();
+        assert!(s.timeout_error.is_some());
+        assert_eq!(s.settings.tool_timeout_secs, None);
+        s.timeout_edit = TextEdit::new("0");
+        s.save_timeout();
+        assert!(s.timeout_error.is_some());
+        s.timeout_edit = TextEdit::new(" 45 ");
+        s.save_timeout();
+        assert_eq!((s.timeout_error.as_deref(), s.settings.tool_timeout()), (None, 45));
+        assert_eq!(s.limit().timeout, std::time::Duration::from_secs(45));
+        s.timeout_edit = TextEdit::new("");
+        s.save_timeout();
+        assert_eq!(s.settings.tool_timeout_secs, None);
+    }
+
+    #[test]
+    fn cancel_flags_the_run_and_a_new_run_cancels_the_old_one() {
+        let mut s = State::with_fixtures();
+        let first = s.limit();
+        assert!(!s.cancelling());
+        s.cancel_run();
+        assert!(s.cancelling() && first.cancel.load(Ordering::Relaxed));
+        let second = s.limit();
+        assert!(!s.cancelling());
+        s.clear_tool();
+        assert!(second.cancel.load(Ordering::Relaxed), "leaving the tool stops its call");
+
+        s.refresh_tools("filesystem".into());
+        s.select_tool(0);
+        s.running = true;
+        let generation = s.tools_gen;
+        s.apply(Msg::Called(generation, Err(Fail::TimedOut(45))));
+        assert_eq!((s.running, s.result.clone()), (false, Some(Err(Fail::TimedOut(45)))));
     }
 }

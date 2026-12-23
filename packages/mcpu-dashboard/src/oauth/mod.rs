@@ -24,7 +24,7 @@ use store::{Meta, Secret, Store, entry_key, normalize_url};
 pub const DEFAULT_REDIRECT_URI: &str = "http://127.0.0.1:47613/callback";
 /// Hosted client ID metadata document; its redirect_uris list [`DEFAULT_REDIRECT_URI`].
 pub const HOSTED_CLIENT_ID: &str = "https://mcpu.pages.dev/oauth/client.json";
-const PROTOCOL_VERSION: &str = "2025-06-18";
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
 /// One server to log in to, out of, or refresh.
 #[derive(Clone, Debug, PartialEq)]

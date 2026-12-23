@@ -4,7 +4,7 @@ use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, TextArea, TextInput};
 
 use super::{choice, hint, load_error, mono, muted};
-use crate::cli::Tool;
+use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::State;
 
@@ -13,7 +13,12 @@ pub fn view(s: &State, k: &Kit) -> El {
         return muted(k, "Pick a config in the sidebar.");
     }
     let program = match &s.mcpu {
-        Some(p) => format!("Runs {} in {}", s.paths.tilde(p), s.active.as_ref().map_or(String::new(), |a| s.paths.tilde(&a.target.start_dir(&s.paths)))),
+        Some(p) => format!(
+            "Runs {} in {}, with a {} s timeout",
+            s.paths.tilde(p),
+            s.active.as_ref().map_or(String::new(), |a| s.paths.tilde(&a.target.start_dir(&s.paths))),
+            s.settings.tool_timeout()
+        ),
         None => "mcpu was not found on PATH. Set its path in Settings.".to_owned(),
     };
     let panes = row()
@@ -79,8 +84,8 @@ fn tool_list(s: &State, k: &Kit) -> El {
         return p.child(hint(k, "Pick a server.").px(8.0));
     };
     match &s.tools {
-        None => p.child(muted(k, format!("Loading {server}…")).px(8.0)),
-        Some(Err(e)) => p.child(load_error(k, "Could not list tools", e).key("tools-error")),
+        None => p.child(muted(k, format!("Loading {server}…")).px(8.0)).child(row().px(8.0).pt(4.0).child(cancel_button(s, k, "cancel-list"))),
+        Some(Err(e)) => p.child(fail_callout(k, "Could not list tools", e).key("tools-error")),
         Some(Ok(tools)) if tools.is_empty() => p.child(hint(k, "No tools.").px(8.0)),
         Some(Ok(tools)) => {
             for (i, tool) in tools.iter().enumerate() {
@@ -112,7 +117,10 @@ fn detail(s: &State, k: &Kit) -> El {
             .build(k)
             .key("run"),
     );
-    if form.supported {
+    if s.running {
+        actions = actions.child(cancel_button(s, k, "cancel-run"));
+    }
+    if form.supported && !s.running {
         actions = actions.child(
             Button::new(if form.raw { "Use form" } else { "Edit as JSON" })
                 .variant(ButtonVariant::Ghost)
@@ -130,10 +138,34 @@ fn detail(s: &State, k: &Kit) -> El {
 
     match &s.result {
         None => {}
-        Some(Err(msg)) => p = p.child(Callout::danger().title("Run failed").description(msg.clone()).build(k).key("result-error")),
+        Some(Err(fail)) => p = p.child(fail_callout(k, "Run failed", fail).key("result-error")),
         Some(Ok(output)) => p = p.child(hint(k, "RESULT")).child(code_box(k, "result", output.clone())),
     }
     p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default()))
+}
+
+/// Cancel for the listing or call in flight; disabled once pressed.
+fn cancel_button(s: &State, k: &Kit, key: &str) -> El {
+    let cancelling = s.cancelling();
+    Button::new(if cancelling { "Cancelling…" } else { "Cancel" })
+        .variant(ButtonVariant::Outline)
+        .control_size(ControlSize::Small)
+        .disabled(cancelling)
+        .on_press(|s: &mut State| s.cancel_run())
+        .build(k)
+        .key(key.to_owned())
+}
+
+/// Errors in red; timeouts and cancels as warnings that say the processes were stopped.
+fn fail_callout(k: &Kit, title: &str, fail: &Fail) -> El {
+    const STOPPED: &str = "mcpu and the servers it started were stopped.";
+    match fail {
+        Fail::Error(e) => load_error(k, title, e),
+        Fail::TimedOut(_) => {
+            Callout::warning().title(fail.to_string()).description(format!("{STOPPED} Change the timeout in Settings.")).build(k)
+        }
+        Fail::Cancelled => Callout::warning().title(fail.to_string()).description(STOPPED).build(k),
+    }
 }
 
 fn code_box(k: &Kit, key: &str, body: String) -> El {

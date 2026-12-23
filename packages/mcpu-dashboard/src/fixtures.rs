@@ -6,9 +6,10 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::json;
 
-use crate::cli::{Output, Runner};
+use crate::cli::{Fail, Limit, Output, Runner};
 use crate::format::{iso, now_ms};
 use crate::oauth::{Auth, LoginReq};
+use crate::probe::{Probe, Prober};
 use crate::settings::Settings;
 use crate::state::{Services, State};
 use crate::targets::{Paths, Target, normalize};
@@ -21,7 +22,10 @@ const USER_CONFIG: &str = r#"{
   "linear": { "url": "https://mcp.linear.app/mcp" },
   "internal-api": { "url": "https://mcp.internal.example/mcp", "headers": { "Authorization": "Bearer abc.def" } },
   "figma": { "url": "https://mcp.figma.com/mcp", "oauth": { "clientId": "figma-app", "scope": "files:read" } },
-  "events": { "type": "websocket", "url": "wss://events.example/mcp" }
+  "events": { "type": "websocket", "url": "wss://events.example/mcp" },
+  "figma-desktop": { "url": "http://127.0.0.1:3845/mcp" },
+  "notion": { "url": "https://mcp.notion.com/mcp" },
+  "staging": { "url": "https://mcp.staging.example/mcp" }
 }"#;
 
 /// Writes through a temp file, so parallel tests never see a torn file.
@@ -99,7 +103,7 @@ fn write_activity(paths: &Paths) {
 
 /// Fixture settings: scan `~/dev`, with a config file in the recent list.
 pub fn settings(paths: &Paths) -> Settings {
-    Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))], mcpu: None }
+    Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))], ..Settings::default() }
 }
 
 /// Plays `mcpu info` and `mcpu call` for the fixture servers.
@@ -141,7 +145,7 @@ fn tools_json(server: &str) -> serde_json::Value {
 }
 
 impl Runner for FakeCli {
-    fn run(&self, _: &Path, args: &[String], _: &Path) -> Result<Output, String> {
+    fn run(&self, _: &Path, args: &[String], _: &Path, _: &Limit) -> Result<Output, Fail> {
         let cmd = args.iter().position(|a| a == "info" || a == "call").ok_or("unexpected command")?;
         let server = args.get(cmd + 1).map(String::as_str).unwrap_or("");
         if server == "github" {
@@ -168,13 +172,28 @@ impl Auth for FakeAuth {
     }
 }
 
+/// Probe answers by host: the desktop app is open, staging is down, others take OAuth.
+pub struct FakeProber;
+
+impl Prober for FakeProber {
+    fn probe(&self, url: &str) -> Probe {
+        if url.contains("127.0.0.1:3845") {
+            Probe::Open
+        } else if url.contains("staging") {
+            Probe::Unreachable(format!("{url}: connection refused"))
+        } else {
+            Probe::Login { metadata: None }
+        }
+    }
+}
+
 impl State {
     /// The fixture home with fakes; jobs run inline so a headless frame shows data.
     pub fn with_fixtures() -> State {
         let paths = config_tree();
         let settings = settings(&paths);
-        let mut s = State::new(Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth) }, paths, settings, None);
-        s.sync = true;
+        let mut s = State::new(Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth), prober: Box::new(FakeProber) }, paths, settings, None);
+        s.run_inline();
         s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
         s.rescan();
         s.poll_activity();

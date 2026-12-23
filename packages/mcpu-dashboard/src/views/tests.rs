@@ -88,3 +88,54 @@ fn settings_tab_lists_scan_folders() {
     assert!(rt.state.settings.scan_folders.is_empty());
     assert!(rt.find("scan-folder-0").is_none());
 }
+
+#[test]
+fn servers_view_shows_each_auth_state() {
+    let mut s = State::with_fixtures();
+    s.probes.insert(crate::oauth::store::normalize_url("https://mcp.notion.com/mcp"), None);
+    let rt = runtime(s);
+    assert!(rt.find("auth-state-figma-desktop").is_some() && rt.find("auth-figma-desktop").is_none(), "no login needed: no button");
+    assert!(rt.find("auth-state-notion").is_some() && rt.find("auth-notion").is_none(), "checking: no button");
+    assert!(rt.find("retry-staging").is_some() && rt.find("auth-staging").is_some(), "unreachable: retry and log in");
+    assert!(rt.find("probe-error-staging").is_some());
+    assert!(rt.find("auth-linear").is_some() && rt.find("retry-linear").is_none());
+
+    let mut s = State::with_fixtures();
+    s.probes.insert(crate::oauth::store::normalize_url("https://mcp.staging.example/mcp"), Some(crate::probe::Probe::Login { metadata: None }));
+    let rt = runtime(s);
+    assert!(rt.find("auth-notion").is_some(), "OAuth: log in");
+    assert!(rt.find("auth-staging").is_some() && rt.find("retry-staging").is_none());
+}
+
+fn tool_state() -> State {
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Tools);
+    s.refresh_tools("filesystem".into());
+    s.select_tool(0);
+    s
+}
+
+#[test]
+fn tool_runs_show_cancel_and_stopped_results() {
+    use crate::cli::Fail;
+    let mut s = tool_state();
+    let flag = s.limit().cancel;
+    s.running = true;
+    let mut rt = runtime(s);
+    press(&mut rt, "cancel-run");
+    assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
+    assert!(rt.state.cancelling());
+
+    for fail in [Fail::TimedOut(120), Fail::Cancelled] {
+        let mut s = tool_state();
+        s.result = Some(Err(fail));
+        let rt = runtime(s);
+        assert!(rt.find("result-error").is_some() && rt.find("cancel-run").is_none());
+    }
+
+    let mut s = tool_state();
+    s.tools = None;
+    let _ = s.limit();
+    let rt = runtime(s);
+    assert!(rt.find("cancel-list").is_some(), "listing can be cancelled");
+}

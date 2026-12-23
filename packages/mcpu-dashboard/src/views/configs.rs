@@ -120,10 +120,7 @@ pub fn add_controls(s: &State, k: &Kit) -> El {
                 Button::new("Refresh")
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
-                    .on_press(|s: &mut State| {
-                        s.rescan();
-                        s.reload();
-                    })
+                    .on_press(|s: &mut State| s.refresh())
                     .build(k)
                     .key("refresh"),
             ),
