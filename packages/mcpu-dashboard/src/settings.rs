@@ -14,11 +14,14 @@ pub struct Settings {
     pub scan_folders: Vec<PathBuf>,
     /// Most recent first.
     pub recent: Vec<Target>,
+    /// The mcpu program; unset means `mcpu` on `PATH`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcpu: Option<String>,
 }
 
 impl Settings {
     pub fn defaults(paths: &Paths) -> Settings {
-        Settings { scan_folders: vec![paths.home.join("dev")], recent: Vec::new() }
+        Settings { scan_folders: vec![paths.home.join("dev")], ..Settings::default() }
     }
 
     /// A missing file gives the defaults.
@@ -61,7 +64,7 @@ mod tests {
     #[test]
     fn save_and_load_round_trip() {
         let root = temp_dir("settings");
-        let paths = Paths { home: root.clone(), config_home: root.join("cfg") };
+        let paths = Paths { config_home: root.join("cfg"), ..Paths::for_home(root.clone()) };
         let file = paths.settings_file();
         assert_eq!(Settings::load(&file, &paths), Ok(Settings::defaults(&paths)), "missing file gives defaults");
 

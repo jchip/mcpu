@@ -1,7 +1,8 @@
 # mcpu-dashboard
 
-A desktop dashboard for the mcpu daemon, written in Rust with [Rune](https://github.com/anomalyco/rune).
-It is a client of the daemon's REST API and never talks to MCP servers itself.
+A desktop dashboard for mcpu, written in Rust with [Rune](https://github.com/anomalyco/rune).
+It works from files: mcpu config files, the shared OAuth store, and the activity log.
+Tool listing and tool calls run the mcpu CLI. It never depends on the mcpu daemon.
 This crate is standalone. It is not part of the fynpo/npm workspace.
 
 ## Build and run
@@ -9,7 +10,7 @@ This crate is standalone. It is not part of the fynpo/npm workspace.
 ```sh
 cd packages/mcpu-dashboard
 cargo run            # opens the window
-cargo test           # data layer and headless view tests
+cargo test           # data layer, OAuth flow and headless view tests
 ```
 
 `rust-toolchain.toml` pins Rust 1.99.1, the toolchain the pinned Rune rev needs.
@@ -23,64 +24,93 @@ To bump, change the rev in all three lines of `Cargo.toml` together.
 
 ### Headless snapshots
 
-Debug builds carry Rune's headless CLI. Fixture scenes render without a daemon:
+Debug builds carry Rune's headless CLI. Fixture scenes render from a fixture home in the temp dir:
 
 ```sh
 B=target/debug/mcpu-dashboard
 $B --list-scenes
 $B --scene tools --theme dark --snap tools.png --settle
-$B --scene servers --tree servers.json --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `configs-project`, `configs-add-error`, `settings`, `daemons`, `tools`, `tools-json`, `tools-not-connected`,
-`activity`, `activity-errors`, `legacy`, `legacy-activity` (`legacy` plays a daemon without the new endpoints).
+Scenes: `servers`, `servers-revealed`, `servers-login`, `configs-project`, `configs-add-error`, `settings`,
+`tools`, `tools-json`, `tools-error`, `activity`, `activity-errors`.
 
-To snapshot a real daemon, add `--realtime` so discovery runs, and `--script` to click through:
+To drive the real app, add `--realtime` and a `--script` of taps by element key:
 
 ```sh
-echo '[{"t":1.0,"type":"tap","key":"tab-activity"}]' > act.json
-$B --realtime --script act.json --snap live.png --at 4
+echo '[{"t":1.0,"type":"tap","key":"auth-demo"}]' > login.json
+MCPU_DASHBOARD_BROWSER=./open.sh $B --realtime --script login.json --snap live.png --at 8
 ```
 
-## Finding daemons
-
-The dashboard reads `$XDG_DATA_HOME/mcpu/daemon.<ppid>-<pid>.json` (default `~/.local/share/mcpu`).
-It drops files whose pid is dead and talks to `http://127.0.0.1:<port>`.
-The first daemon is used. **Select** on the Daemons tab picks another.
+`MCPU_DASHBOARD_BROWSER` names a program that gets the authorization URL instead of the default browser.
+Point `HOME` and the `XDG_*` dirs at a scratch folder to keep such runs away from real logins.
 
 ## Config picker
 
 The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one makes it the active config.
-It does not yet change where the views get their data.
 
 - A **target** is the user config, a project dir with `.config/mcpu/config.json` or `config.local.json`, or a config file.
 - Its **sources** are the files mcpu would load, highest priority first: the `--config` file, the project's `config.local.json` and `config.json`, then `$XDG_CONFIG_HOME/mcpu/config.json`.
 - Targets come from the user config, a scan of the scan folders, and the recent list. Targets with the same sources show once.
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
-- **Add** takes a typed folder or file path. **Browse…** opens the native picker. Added and picked targets go to the recent list.
-- The Settings tab shows the active config's files and edits the scan folders (default `~/dev`).
-- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent }`. A file that fails to parse is left alone and nothing is saved.
+- **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans and re-reads the active config.
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu? }`. A file that fails to parse is left alone and nothing is saved.
 
-## Views and the endpoints they use
+## Views
 
-| View | Endpoints |
-| --- | --- |
-| Servers & auth | `GET /api/servers`, `GET /api/auth`, `POST /api/auth/:server/_login`, `POST /api/auth/:server/_logout` |
-| Daemons & connections | `GET /api/daemon` (each daemon), `GET /api/connections`, `DELETE /api/connections/:id` |
-| Tool browser | `GET /api/servers/:server/tools`, `POST /api/servers/:server/connections`, `POST /api/servers/:server/tools/:tool/_execute` |
-| Logs & activity | `GET /api/activity?after=<seq>&limit=500`, polled about once a second |
+### Servers & auth
 
+- The active target's servers, merged like the CLI (`packages/mcpu-cli/src/config.ts`): lower-priority files first, and a higher one replaces an entry by name.
+- A file that fails to parse or validate adds nothing, as in the CLI, and shows as an error callout.
+- `enabled: false` skips an entry but leaves a lower-priority entry of the same name, as in the CLI.
 - Header and env values are masked by default. **Show secrets** reveals them.
-- Login runs the interactive OAuth flow on the daemon's machine, so the browser opens there.
-- The tool form covers string, number, integer, boolean and enum properties. Other schemas fall back to a JSON textarea.
-- A daemon without `/api/auth` or `/api/activity` answers with Express's HTML 404. The dashboard shows "not available on this daemon version" and stops polling.
+- HTTP servers get OAuth controls unless they set a credential header (`authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, `x-auth-token`, `x-access-token`). Websocket and stdio servers have none.
+- Status comes from `oauth.json` only, re-read when it changes. Login is cancellable and shows the authorization URL while it waits.
+
+### Tool browser
+
+- Schemas come from `mcpu [--config=<file>] --json info <server>`. `tools --json` has no schemas.
+- Calls run `mcpu [--config=<file>] --json call <server> <tool> --<key>:object=<json> ...`. The `:object` type makes the CLI `JSON.parse` each value, so any JSON value passes through.
+- The CLI runs in the project dir for project targets and in `$HOME` otherwise. File targets add `--config=<path>`.
+- `mcpu` comes from `PATH` unless Settings names another program.
+- The form covers string, number, integer, boolean and enum properties. Other schemas fall back to a JSON textarea.
+
+### Activity
+
+Tails `$XDG_STATE_HOME/mcpu/activity.jsonl` (default `~/.local/state/mcpu`), about once a second.
+It follows rotation to `activity.1.jsonl` by inode, holds back a partial last line, and keeps the last 1000 events.
+Filters by server and type.
+
+## OAuth
+
+Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI implements the same store in `packages/mcpu-cli/src/oauth-store.ts`.
+
+- Discovery: an unauthenticated probe of the server; a 401's `resource_metadata` and `scope` hints win. Then RFC 9728 (path-aware, then root) and RFC 8414 with OpenID fallback. Without metadata, `/authorize`, `/token` and `/register` at the issuer are assumed.
+- Client: configured `oauth.clientId`, else the hosted `https://mcpu.pages.dev/oauth/client.json` when the server sets `client_id_metadata_document_supported` and the redirect is the default, else a saved registration for the same issuer and redirect, else RFC 7591 registration.
+- PKCE S256, `state`, `resource` (the server URL without fragment), redirect `http://127.0.0.1:47613/callback` unless configured. The loopback listener binds before the browser opens.
+- Scope: configured, else the server's advertised scopes, else none.
+- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry.
+- After login, refresh and logout, each live daemon in `$XDG_DATA_HOME/mcpu/daemon.*.json` gets `POST /api/daemon/_reload`. Failures are ignored.
+- HTTPS uses the OS TLS stack through `native-tls`. Redirects are not followed.
+
+### Store
+
+- `$XDG_CONFIG_HOME/mcpu/oauth.json`: non-secret state per `<server>@<normalizedUrl>`.
+- `$XDG_CONFIG_HOME/mcpu/oauth-secrets.json`: `{ tokens, clientSecret? }` per key. A file with group or other access is refused with a `chmod 600` hint.
+- Both are 0600 in a 0700 dir, written atomically (temp file and rename), one entry at a time. Malformed files read as empty, like the CLI.
+- URLs are normalized like WHATWG `new URL(u).toString()` through the `url` crate.
+- `tests/fixtures/cli-store` holds a pair the CLI's store wrote; a test checks Rust reads it and writes the same shape.
 
 ## Layout
 
-- `src/discovery.rs`: daemon file discovery and pid checks.
 - `src/targets.rs`, `src/scan.rs`, `src/settings.rs`: config targets and their sources, the folder scan, and `dashboard.json`.
-- `src/api.rs`: response types, envelope parsing, the `Api` trait, and `HttpApi` (over `rune-http`).
-- `src/fixtures.rs`: `FakeApi` for tests and scenes.
-- `src/state.rs`: app state; requests run on background threads and land in `poll`.
-- `src/activity.rs`, `src/form.rs`, `src/format.rs`: activity merge, schema form, masking and times.
+- `src/config.rs`: config parsing and merging, and the credential-header rule.
+- `src/oauth/`: the flow (`mod.rs`), the store (`store.rs`), and tests against a mock authorization server.
+- `src/net.rs`: blocking HTTP over `rune-http` with native TLS.
+- `src/cli.rs`: locating mcpu, building its arguments, and parsing its output.
+- `src/activity.rs`: the activity log tail.
+- `src/notify.rs`: the daemon reload notice.
+- `src/state.rs`: app state; jobs run on background threads and land in `poll`.
+- `src/fixtures.rs`: the fixture home, fake CLI and fake OAuth for tests and scenes.
+- `src/form.rs`, `src/format.rs`: schema form, masking and times.
 - `src/views/`: one file per view.

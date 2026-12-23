@@ -1,4 +1,4 @@
-//! Settings: the active config's files and the folders scanned for projects.
+//! Settings: the active config's files, the mcpu program, and the folders scanned for projects.
 
 use rune::{El, FileDialogOptions, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
@@ -8,7 +8,7 @@ use crate::scan;
 use crate::state::State;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    scroll_body("settings-view").child(active(s, k)).child(scan_folders(s, k)).child(hint(
+    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(scan_folders(s, k)).child(hint(
         k,
         match &s.settings_path {
             Some(p) => format!("Settings are saved in {}.", s.paths.tilde(p)),
@@ -31,6 +31,30 @@ fn active(s: &State, k: &Kit) -> El {
         c = c.child(mono(k, s.paths.tilde(f)));
     }
     c
+}
+
+fn mcpu(s: &State, k: &Kit) -> El {
+    let status = match &s.mcpu {
+        Some(p) => format!("Using {}", s.paths.tilde(p)),
+        None => "Not found. Tool browsing needs the mcpu CLI.".to_owned(),
+    };
+    let input = TextInput::new(&s.mcpu_edit)
+        .label("mcpu command")
+        .placeholder("mcpu (from PATH)")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.mcpu_edit)
+        .on_submit(|s: &mut State, _: &mut Tx| s.save_mcpu())
+        .build(k)
+        .key("mcpu-input")
+        .grow(1.0)
+        .min_w(0.0);
+    let save = Button::new("Save").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.save_mcpu()).build(k).key("mcpu-save");
+    card(k)
+        .key("mcpu")
+        .child(text("mcpu command").font(k.ty.ui_medium).color(k.c.text_base))
+        .child(hint(k, "The tool browser runs this program. Leave empty to use mcpu from PATH."))
+        .child(row().w_full().gap(8.0).items_center().child(input).child(save))
+        .child(hint(k, status).key("mcpu-status"))
 }
 
 fn scan_folders(s: &State, k: &Kit) -> El {

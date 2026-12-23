@@ -20,28 +20,43 @@ fn press(rt: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
-fn servers_view_shows_login_controls_for_http_servers() {
-    let rt = runtime(State::with_fixtures(false));
+fn servers_view_shows_oauth_controls_only_where_the_cli_would_log_in() {
+    let rt = runtime(State::with_fixtures());
     assert!(rt.find("server-github").is_some());
-    assert!(rt.find("auth-internal-api").is_some());
-    assert!(rt.find("auth-filesystem").is_none(), "stdio servers have no login");
+    assert!(rt.find("auth-linear").is_some(), "logged in: log out");
+    assert!(rt.find("auth-figma").is_some() && rt.find("refresh-figma").is_some(), "expired: refresh");
+    assert!(rt.find("auth-internal-api").is_none(), "credential header");
+    assert!(rt.find("auth-events").is_none(), "websocket");
+    assert!(rt.find("auth-filesystem").is_none(), "stdio");
     assert!(rt.find("auth-error").is_none());
 }
 
 #[test]
-fn legacy_daemon_shows_auth_not_available() {
-    let rt = runtime(State::with_fixtures(true));
-    assert!(rt.find("auth-error").is_some());
-    assert!(rt.find("auth-internal-api").is_none());
+fn project_config_errors_show_per_file() {
+    let mut s = State::with_fixtures();
+    s.select_config(3);
+    let rt = runtime(s);
+    assert!(rt.find("config-error-0").is_some());
+    assert!(rt.find("server-web-preview").is_some());
+}
+
+#[test]
+fn login_shows_waiting_state_and_cancel() {
+    let mut s = State::with_fixtures();
+    let key = crate::oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    s.auth_jobs.insert(key, crate::state::AuthJob { action: crate::state::AuthAction::Login, cancel: cancel.clone(), url: Some("https://auth/x".into()) });
+    let mut rt = runtime(s);
+    assert!(rt.find("auth-url-figma").is_some());
+    press(&mut rt, "cancel-figma");
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
 }
 
 #[test]
 fn tabs_switch_views() {
-    let mut rt = runtime(State::with_fixtures(false));
-    press(&mut rt, "tab-daemons");
-    assert_eq!(rt.state.tab, Tab::Daemons);
-    assert!(rt.find("conn-1").is_some());
+    let mut rt = runtime(State::with_fixtures());
     press(&mut rt, "tab-activity");
+    assert_eq!(rt.state.tab, Tab::Activity);
     assert!(rt.find("event-6").is_some());
     press(&mut rt, "tab-tools");
     press(&mut rt, "tool-server-filesystem");
@@ -49,19 +64,13 @@ fn tabs_switch_views() {
     assert!(rt.find("input-path").is_some());
     press(&mut rt, "run");
     assert_eq!(rt.state.result, Some(Err("path is required".into())));
-}
-
-#[test]
-fn disconnect_button_refreshes_connections() {
-    let mut rt = runtime(State::with_fixtures(false));
-    press(&mut rt, "tab-daemons");
-    press(&mut rt, "disconnect-1");
-    assert!(rt.state.notice.is_none());
+    press(&mut rt, "tool-server-github");
+    assert!(rt.find("tools-error").is_some());
 }
 
 #[test]
 fn config_picker_groups_targets_and_activates_on_press() {
-    let mut rt = runtime(State::with_fixtures(false));
+    let mut rt = runtime(State::with_fixtures());
     for key in ["config-0", "config-1", "config-3", "config-4", "add-path", "browse"] {
         assert!(rt.find(key).is_some(), "no {key}");
     }
@@ -72,7 +81,7 @@ fn config_picker_groups_targets_and_activates_on_press() {
 
 #[test]
 fn settings_tab_lists_scan_folders() {
-    let mut rt = runtime(State::with_fixtures(false));
+    let mut rt = runtime(State::with_fixtures());
     press(&mut rt, "tab-settings");
     assert!(rt.find("scan-folder-0").is_some());
     press(&mut rt, "scan-remove-0");

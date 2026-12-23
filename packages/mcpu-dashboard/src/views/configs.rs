@@ -121,8 +121,8 @@ pub fn add_controls(s: &State, k: &Kit) -> El {
                     .variant(ButtonVariant::Outline)
                     .control_size(ControlSize::Small)
                     .on_press(|s: &mut State| {
-                        s.refresh_daemons();
                         s.rescan();
+                        s.reload();
                     })
                     .build(k)
                     .key("refresh"),

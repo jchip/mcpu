@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "servers": {
+    "figma@https://mcp.example.com/mcp": {
+      "server": "figma",
+      "serverUrl": "https://mcp.example.com/mcp",
+      "issuer": "https://auth.example.com",
+      "clientId": "dcr-client-123",
+      "clientIdIssuedAt": 1767225600,
+      "redirectUri": "http://127.0.0.1:47613/callback",
+      "scope": "mcp:connect",
+      "tokenEndpointAuthMethod": "client_secret_basic",
+      "loggedIn": true,
+      "tokensExpireAt": "2026-12-24T00:00:00.000Z",
+      "updatedAt": "2026-12-23T21:22:51.639Z"
+    }
+  }
+}

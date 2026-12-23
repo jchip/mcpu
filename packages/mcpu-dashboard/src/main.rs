@@ -1,14 +1,18 @@
-//! mcpu dashboard: a desktop client for the mcpu daemon's REST API.
+//! mcpu dashboard: a desktop app over mcpu's config files, OAuth store and activity log.
+//! It runs the mcpu CLI for tools and never depends on the daemon.
 //!
 //! `cargo run` opens the window. Headless: `cargo run -- --scene tools --snap out.png`
 //! renders a fixture scene (`--list-scenes` lists them, `--theme dark` switches theme).
 
 mod activity;
-mod api;
-mod discovery;
+mod cli;
+mod config;
 mod fixtures;
 mod form;
 mod format;
+mod net;
+mod notify;
+mod oauth;
 mod scan;
 mod settings;
 mod state;
@@ -16,37 +20,39 @@ mod targets;
 mod views;
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use rune::{App, AppSpec, Tx, WakeKey, Waker};
 
-use crate::api::HttpApi;
+use crate::cli::ProcessRunner;
+use crate::oauth::OAuth;
+use crate::oauth::store::Store;
 use crate::settings::Settings;
-use crate::state::{State, Tab};
+use crate::state::{AuthAction, AuthJob, Services, State, Tab};
 use crate::targets::Paths;
 
-const ACTIVITY_WAKE: WakeKey = WakeKey::new(1);
+const POLL_WAKE: WakeKey = WakeKey::new(1);
 
 fn setup(s: &mut State, waker: Waker) {
     s.waker = Some(waker);
 }
 
-/// Applies finished requests, and polls `/api/activity` about once a second.
+/// Applies finished jobs. About once a second, tails the activity log and re-reads
+/// `oauth.json` if it changed.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut changed = s.drain();
-    if s.port.is_some() {
-        if t >= s.next_activity_at {
-            s.next_activity_at = t + 1.0;
-            s.poll_activity();
-            changed |= s.sync;
-        }
-        tx.wake_after_key(ACTIVITY_WAKE, Duration::from_secs(1));
+    if t >= s.next_poll_at {
+        s.next_poll_at = t + 1.0;
+        s.poll_activity();
+        changed |= s.refresh_auth_if_changed();
     }
+    tx.wake_after_key(POLL_WAKE, Duration::from_secs(1));
     changed
 }
 
 fn fixtures(s: &mut State, tab: Tab) {
-    *s = State::with_fixtures(false);
+    *s = State::with_fixtures();
     s.show_tab(tab);
 }
 
@@ -65,7 +71,12 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Servers);
         s.reveal = true;
     }),
-    ("daemons", |s| fixtures(s, Tab::Daemons)),
+    ("servers-login", |s| {
+        fixtures(s, Tab::Servers);
+        let key = oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
+        let url = Some("https://www.figma.com/oauth?client_id=figma-app&response_type=code&code_challenge_method=S256".to_owned());
+        s.auth_jobs.insert(key, AuthJob { action: AuthAction::Login, cancel: Arc::new(AtomicBool::new(false)), url });
+    }),
     ("tools", |s| {
         tool_scene(s, "filesystem", 0);
         if let Some(form) = &mut s.form {
@@ -74,7 +85,7 @@ const SCENES: &[Scene] = &[
         s.execute();
     }),
     ("tools-json", |s| tool_scene(s, "filesystem", 1)),
-    ("tools-not-connected", |s| {
+    ("tools-error", |s| {
         fixtures(s, Tab::Tools);
         s.refresh_tools("github".to_owned());
     }),
@@ -96,14 +107,6 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Settings);
         s.select_config(3);
     }),
-    ("legacy", |s| {
-        *s = State::with_fixtures(true);
-        s.show_tab(Tab::Servers);
-    }),
-    ("legacy-activity", |s| {
-        *s = State::with_fixtures(true);
-        s.show_tab(Tab::Activity);
-    }),
 ];
 
 /// Loads settings. A broken settings file is reported and left untouched: nothing is saved.
@@ -114,7 +117,8 @@ fn new_state() -> State {
         Ok(settings) => (settings, Some(file), None),
         Err(e) => (Settings::defaults(&paths), None, Some(format!("Settings not loaded, changes will not be saved: {e}"))),
     };
-    let mut s = State::new(Arc::new(HttpApi::new()), paths, settings, path);
+    let services = Services { runner: Box::new(ProcessRunner), auth: Box::new(OAuth::new(Store::new(&paths.config_home))) };
+    let mut s = State::new(services, paths, settings, path);
     s.notice = notice;
     s
 }
@@ -130,12 +134,7 @@ fn main() {
     let app = App::new(spec);
     let handle = app.handle();
     app.init(new_state)
-        // Daemon discovery, the folder scan and the first requests start after the first frame.
-        .on_ready(move |_| {
-            handle.update(|s, _| {
-                s.refresh_daemons();
-                s.rescan();
-            })
-        })
+        // The folder scan starts after the first frame.
+        .on_ready(move |_| handle.update(|s, _| s.rescan()))
         .run();
 }

@@ -2,7 +2,6 @@
 
 mod activity;
 mod configs;
-mod daemons;
 mod servers;
 mod settings;
 mod tools;
@@ -10,14 +9,12 @@ mod tools;
 use rune::{Color, Cx, El, ScrollSpec, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit};
 
-use crate::api::ApiError;
 use crate::state::{State, TABS, Tab};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Kit::neutral(cx.system_dark());
     let body = match s.tab {
         Tab::Servers => servers::view(s, &k),
-        Tab::Daemons => daemons::view(s, &k),
         Tab::Tools => tools::view(s, &k),
         Tab::Activity => activity::view(s, &k),
         Tab::Settings => settings::view(s, &k),
@@ -52,7 +49,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(notice) = &s.notice {
         main = main.child(
             Callout::danger()
-                .title("Request failed")
+                .title("Action failed")
                 .description(notice.clone())
                 .on_close(|s: &mut State| s.notice = None)
                 .build(&k)
@@ -124,12 +121,9 @@ pub(crate) fn card(k: &Kit) -> El {
     col().w_full().padding(14.0).gap(8.0).radius(k.radius.lg).fill(k.c.layer_01).border(1.0, k.c.border_muted)
 }
 
-/// A callout for a failed load: "not available" endpoints are informational.
-pub(crate) fn load_error(k: &Kit, what: &str, err: &ApiError) -> El {
-    match err {
-        ApiError::NotAvailable => Callout::info().title(format!("{what} is not available on this daemon version")).build(k),
-        other => Callout::danger().title(format!("Could not load {}", what.to_lowercase())).description(other.to_string()).build(k),
-    }
+/// A callout for something that failed to load.
+pub(crate) fn load_error(k: &Kit, title: impl Into<String>, err: &str) -> El {
+    Callout::danger().title(title.into()).description(err.to_owned()).build(k)
 }
 
 /// A small toggle button for filters and enum choices.

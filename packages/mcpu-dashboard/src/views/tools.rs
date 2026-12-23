@@ -4,15 +4,19 @@ use rune::{Color, El, ScrollSpec, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, TextArea, TextInput};
 
 use super::{choice, hint, load_error, mono, muted};
-use crate::api::{ApiError, Tool};
+use crate::cli::Tool;
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::State;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    if s.port.is_none() {
-        return muted(k, "Pick a daemon to browse its tools.");
+    if s.active.is_none() {
+        return muted(k, "Pick a config in the sidebar.");
     }
-    row()
+    let program = match &s.mcpu {
+        Some(p) => format!("Runs {} in {}", s.paths.tilde(p), s.active.as_ref().map_or(String::new(), |a| s.paths.tilde(&a.target.start_dir(&s.paths)))),
+        None => "mcpu was not found on PATH. Set its path in Settings.".to_owned(),
+    };
+    let panes = row()
         .key("tools-view")
         .w_full()
         .grow(1.0)
@@ -20,7 +24,8 @@ pub fn view(s: &State, k: &Kit) -> El {
         .gap(12.0)
         .child(server_list(s, k))
         .child(tool_list(s, k))
-        .child(detail(s, k))
+        .child(detail(s, k));
+    col().w_full().grow(1.0).min_h(0.0).gap(8.0).child(hint(k, program).key("mcpu-program")).child(panes)
 }
 
 fn pane(k: &Kit, key: &str, width: Option<f32>) -> El {
@@ -60,18 +65,10 @@ fn list_item(k: &Kit, key: String, label: &str, selected: bool) -> El {
 
 fn server_list(s: &State, k: &Kit) -> El {
     let mut p = pane(k, "tool-servers", Some(170.0)).child(hint(k, "SERVERS").px(8.0).pb(4.0));
-    match &s.servers {
-        None => p = p.child(muted(k, "Loading…")),
-        Some(Err(e)) => p = p.child(load_error(k, "Servers", e)),
-        Some(Ok(list)) => {
-            for server in list {
-                let name = server.name.clone();
-                let selected = s.tool_server.as_deref() == Some(name.as_str());
-                p = p.child(
-                    list_item(k, format!("tool-server-{name}"), &server.name, selected).on_press(move |s: &mut State| s.refresh_tools(name.clone())),
-                );
-            }
-        }
+    for name in s.server_names() {
+        let selected = s.tool_server.as_deref() == Some(name.as_str());
+        let label = name.clone();
+        p = p.child(list_item(k, format!("tool-server-{name}"), &label, selected).on_press(move |s: &mut State| s.refresh_tools(name.clone())));
     }
     p
 }
@@ -82,19 +79,8 @@ fn tool_list(s: &State, k: &Kit) -> El {
         return p.child(hint(k, "Pick a server.").px(8.0));
     };
     match &s.tools {
-        None => p.child(muted(k, "Loading…").px(8.0)),
-        Some(Err(ApiError::Daemon { code, .. })) if code == "NOT_CONNECTED" => {
-            let name = server.clone();
-            let button = Button::new(if s.connecting { "Connecting…" } else { "Connect" })
-                .variant(if s.connecting { ButtonVariant::Loading } else { ButtonVariant::Contrast })
-                .disabled(s.connecting)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut State| s.connect(name.clone()))
-                .build(k)
-                .key("connect");
-            p.child(col().px(8.0).gap(8.0).child(hint(k, format!("{server} is not connected."))).child(button.self_start()))
-        }
-        Some(Err(e)) => p.child(load_error(k, "Tools", e)),
+        None => p.child(muted(k, format!("Loading {server}…")).px(8.0)),
+        Some(Err(e)) => p.child(load_error(k, "Could not list tools", e).key("tools-error")),
         Some(Ok(tools)) if tools.is_empty() => p.child(hint(k, "No tools.").px(8.0)),
         Some(Ok(tools)) => {
             for (i, tool) in tools.iter().enumerate() {
@@ -145,12 +131,7 @@ fn detail(s: &State, k: &Kit) -> El {
     match &s.result {
         None => {}
         Some(Err(msg)) => p = p.child(Callout::danger().title("Run failed").description(msg.clone()).build(k).key("result-error")),
-        Some(Ok(value)) => {
-            let is_error = value.get("isError").and_then(|v| v.as_bool()) == Some(true);
-            p = p
-                .child(hint(k, if is_error { "RESULT (tool reported an error)" } else { "RESULT" }))
-                .child(code_box(k, "result", serde_json::to_string_pretty(value).unwrap_or_default()));
-        }
+        Some(Ok(output)) => p = p.child(hint(k, "RESULT")).child(code_box(k, "result", output.clone())),
     }
     p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default()))
 }

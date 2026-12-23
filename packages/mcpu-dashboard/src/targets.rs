@@ -5,21 +5,37 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Where mcpu looks for config: `$HOME` and `$XDG_CONFIG_HOME` (default `~/.config`).
+/// `$HOME` and the XDG dirs mcpu uses.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paths {
     pub home: PathBuf,
+    /// `$XDG_CONFIG_HOME`, default `~/.config`: configs and the OAuth store.
     pub config_home: PathBuf,
+    /// `$XDG_STATE_HOME`, default `~/.local/state`: the activity log.
+    pub state_home: PathBuf,
+    /// `$XDG_DATA_HOME`, default `~/.local/share`: daemon files.
+    pub data_home: PathBuf,
 }
 
 impl Paths {
+    /// The XDG defaults under `home`.
+    pub fn for_home(home: PathBuf) -> Paths {
+        Paths { config_home: home.join(".config"), state_home: home.join(".local/state"), data_home: home.join(".local/share"), home }
+    }
+
     pub fn from_env() -> Paths {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-        let config_home = match std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-            Some(xdg) => PathBuf::from(xdg),
-            None => home.join(".config"),
-        };
-        Paths { home, config_home }
+        let xdg = |name: &str, default: PathBuf| std::env::var_os(name).filter(|v| !v.is_empty()).map_or(default, PathBuf::from);
+        let d = Paths::for_home(home);
+        Paths { config_home: xdg("XDG_CONFIG_HOME", d.config_home), state_home: xdg("XDG_STATE_HOME", d.state_home), data_home: xdg("XDG_DATA_HOME", d.data_home), home: d.home }
+    }
+
+    pub fn mcpu_state_dir(&self) -> PathBuf {
+        self.state_home.join("mcpu")
+    }
+
+    pub fn mcpu_data_dir(&self) -> PathBuf {
+        self.data_home.join("mcpu")
     }
 
     pub fn user_config(&self) -> PathBuf {
@@ -216,7 +232,7 @@ pub(crate) mod tests {
     }
 
     fn paths(root: &Path) -> Paths {
-        Paths { home: root.join("home"), config_home: root.join("home").join(".config") }
+        Paths::for_home(root.join("home"))
     }
 
     #[test]
@@ -249,7 +265,7 @@ pub(crate) mod tests {
     #[test]
     fn xdg_config_home_moves_the_user_config() {
         let root = temp_dir("xdg");
-        let p = Paths { home: root.join("home"), config_home: root.join("xdg") };
+        let p = Paths { config_home: root.join("xdg"), ..Paths::for_home(root.join("home")) };
         touch(&root.join("xdg/mcpu/config.json"));
         touch(&root.join("home/.config/mcpu/config.json"));
         // $HOME/.config/mcpu/config.json is now only the user target's project file.
@@ -295,7 +311,7 @@ pub(crate) mod tests {
 
     #[test]
     fn tilde_and_expand() {
-        let p = Paths { home: "/h/me".into(), config_home: "/h/me/.config".into() };
+        let p = Paths::for_home("/h/me".into());
         assert_eq!(p.tilde(Path::new("/h/me/dev/api")), "~/dev/api");
         assert_eq!(p.tilde(Path::new("/h/me")), "~");
         assert_eq!(p.tilde(Path::new("/opt/x")), "/opt/x");

@@ -1,63 +1,61 @@
-//! Servers & auth: configured servers with masked secrets, and OAuth login state.
+//! Servers & auth: the active config's merged servers, file errors, and OAuth login state.
 
 use rune::{El, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Switch};
 
 use super::{card, hint, load_error, mono, muted, scroll_body};
-use crate::api::{ApiError, ServerInfo};
-use crate::format::shown;
-use crate::state::State;
+use crate::config::{ServerConfig, Transport};
+use crate::format::{duration, now_ms, parse_iso, shown};
+use crate::state::{AuthAction, State};
 
 pub fn view(s: &State, k: &Kit) -> El {
     let toolbar = row().w_full().items_center().gap(12.0).child(el().grow(1.0)).child(
-        Switch::new(s.reveal)
-            .standard()
-            .label("Show secrets")
-            .key("reveal")
-            .on_toggle(|s: &mut State| s.reveal = !s.reveal)
-            .build(k),
+        Switch::new(s.reveal).standard().label("Show secrets").key("reveal").on_toggle(|s: &mut State| s.reveal = !s.reveal).build(k),
     );
     let mut body = scroll_body("servers");
-    if s.port.is_none() {
-        return body.child(muted(k, "Pick a daemon to see its servers."));
+    let Some(active) = &s.active else {
+        return body.child(muted(k, "Pick a config in the sidebar."));
+    };
+    if let Err(e) = &s.auth {
+        body = body.child(load_error(k, "Could not read OAuth status", e).key("auth-error"));
     }
-    if let Some(Err(e)) = &s.auth {
-        body = body.child(load_error(k, "OAuth status", e).key("auth-error"));
+    for (i, (path, err)) in s.loaded.errors.iter().enumerate() {
+        body = body.child(load_error(k, format!("{} was skipped", s.paths.tilde(path)), err).key(format!("config-error-{i}")));
     }
-    match &s.servers {
-        None => body = body.child(muted(k, "Loading…")),
-        Some(Err(e)) => body = body.child(load_error(k, "Servers", e)),
-        Some(Ok(list)) if list.is_empty() => body = body.child(muted(k, "No servers configured.")),
-        Some(Ok(list)) => {
-            for server in list {
-                body = body.child(server_card(s, k, server));
-            }
-        }
+    if s.loaded.servers.is_empty() {
+        let msg = if active.sources.is_empty() { "No config files found." } else { "No servers configured." };
+        body = body.child(muted(k, msg));
+    }
+    for server in &s.loaded.servers {
+        body = body.child(server_card(s, k, server));
     }
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(toolbar).child(body)
 }
 
-fn server_card(s: &State, k: &Kit, server: &ServerInfo) -> El {
+fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     let c = &k.c;
     let mut head = row()
         .w_full()
         .items_center()
         .gap(8.0)
         .child(text(server.name.clone()).font(k.ty.ui_medium).color(c.text_base))
-        .child(Badge::new(server.kind.clone()).variant(BadgeVariant::Subtle).build(k))
+        .child(Badge::new(server.kind()).variant(BadgeVariant::Subtle).build(k))
+        .child(hint(k, format!("from {}", s.paths.tilde(&server.source))).shrink().truncate())
         .child(el().grow(1.0));
-    if server.kind == "http" {
-        head = auth_controls(s, k, server, head);
+    if let Some((url, _)) = server.oauth_target() {
+        head = auth_controls(s, k, &server.name, url, head);
+    } else if matches!(server.transport, Transport::Http { .. }) {
+        head = head.child(hint(k, "auth by header"));
     }
 
-    let target = match (&server.url, &server.command) {
-        (Some(url), _) => url.clone(),
-        (None, Some(cmd)) => std::iter::once(cmd.as_str()).chain(server.args.iter().flatten().map(String::as_str)).collect::<Vec<_>>().join(" "),
-        (None, None) => String::new(),
+    let (target, headers, env) = match &server.transport {
+        Transport::Stdio { command, args, env } => (std::iter::once(command).chain(args).cloned().collect::<Vec<_>>().join(" "), None, Some(env)),
+        Transport::Http { url, headers, .. } => (url.clone(), Some(headers), None),
+        Transport::WebSocket { url } => (url.clone(), None, None),
     };
     let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(mono(k, target).color(c.text_muted));
-    for (title, values) in [("Headers", &server.headers), ("Env", &server.env)] {
-        let Some(values) = values.as_ref().filter(|v| !v.is_empty()) else { continue };
+    for (title, values) in [("Headers", headers), ("Env", env)] {
+        let Some(values) = values.filter(|v| !v.is_empty()) else { continue };
         let mut list = col().gap(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint));
         for (name, value) in values {
             list = list.child(
@@ -69,36 +67,57 @@ fn server_card(s: &State, k: &Kit, server: &ServerInfo) -> El {
         }
         card = card.child(list);
     }
+    if let Some(url) = s.auth_job(&server.name, server.oauth_target().map_or("", |t| t.0)).and_then(|j| j.url.clone()) {
+        card = card.child(hint(k, "If the browser did not open, visit:")).child(mono(k, url).key(format!("auth-url-{}", server.name)));
+    }
     card
 }
 
-/// Login state badge and the login or logout button for an HTTP server.
-fn auth_controls(s: &State, k: &Kit, server: &ServerInfo, mut head: El) -> El {
-    let name = server.name.clone();
-    match &s.auth {
-        Some(Err(ApiError::NotAvailable)) | Some(Err(_)) | None => return head,
-        Some(Ok(_)) => {}
+fn small(label: &str, variant: ButtonVariant) -> Button {
+    Button::new(label.to_owned()).variant(variant).control_size(ControlSize::Small)
+}
+
+/// Login state badge and buttons for a server that can log in.
+fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> El {
+    let meta = s.auth_meta(server, url);
+    let logged_in = meta.is_some_and(|m| m.logged_in);
+    let expires = meta.filter(|_| logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
+    let expired = expires.is_some_and(|t| t <= now_ms());
+    if let Some(t) = expires {
+        let now = now_ms();
+        let when = if expired { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
+        head = head.child(hint(k, when).key(format!("expiry-{server}")));
     }
-    let auth = s.auth_for(&server.name);
-    let logged_in = auth.is_some_and(|a| a.logged_in);
-    let badge = if logged_in {
-        Badge::new("Logged in").variant(BadgeVariant::Success)
-    } else {
-        Badge::new("Not logged in").variant(BadgeVariant::Neutral)
+    let badge = match (logged_in, expired) {
+        (true, false) => Badge::new("Logged in").variant(BadgeVariant::Success),
+        (true, true) => Badge::new("Expired").variant(BadgeVariant::Warning),
+        _ => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
     };
-    if let Some(expires) = auth.and_then(|a| a.expires_at.as_deref()).filter(|_| logged_in) {
-        // ISO time to `2026-12-24 08:00 UTC`.
-        let short: String = expires.replace('T', " ").chars().take(16).collect();
-        head = head.child(hint(k, format!("expires {short} UTC")));
-    }
     head = head.child(badge.build(k));
-    let busy = s.auth_busy.contains(&server.name);
-    let button = if busy {
-        Button::new(if logged_in { "Logging out…" } else { "Logging in…" }).variant(ButtonVariant::Loading).disabled(true)
-    } else if logged_in {
-        Button::new("Log out").variant(ButtonVariant::Outline).on_press(move |s: &mut State| s.login(name.clone(), true))
+
+    let (name, key) = (server.to_owned(), format!("auth-{server}"));
+    if let Some(job) = s.auth_job(server, url) {
+        let label = match job.action {
+            AuthAction::Login => "Waiting for browser…",
+            AuthAction::Refresh => "Refreshing…",
+            AuthAction::Logout => "Logging out…",
+        };
+        head = head.child(small(label, ButtonVariant::Loading).disabled(true).build(k).key(key));
+        if job.action == AuthAction::Login {
+            let u = url.to_owned();
+            head = head.child(small("Cancel", ButtonVariant::Ghost).on_press(move |s: &mut State| s.cancel_login(&name, &u)).build(k).key(format!("cancel-{server}")));
+        }
+        return head;
+    }
+    if logged_in {
+        if expired {
+            let n = name.clone();
+            head = head.child(
+                small("Refresh", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&n, AuthAction::Refresh)).build(k).key(format!("refresh-{server}")),
+            );
+        }
+        head.child(small("Log out", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout)).build(k).key(key))
     } else {
-        Button::new("Log in").variant(ButtonVariant::Contrast).on_press(move |s: &mut State| s.login(name.clone(), false))
-    };
-    head.child(button.control_size(ControlSize::Small).build(k).key(format!("auth-{}", server.name)))
+        head.child(small("Log in", ButtonVariant::Contrast).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Login)).build(k).key(key))
+    }
 }

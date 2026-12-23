@@ -1,119 +1,117 @@
-//! A fake daemon for tests and headless scenes.
+//! A fixture home for tests and headless scenes: real config, OAuth and activity files in the
+//! temp dir, plus a fake mcpu CLI and fake OAuth.
 
-use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
-use crate::api::*;
-use crate::discovery::DaemonFile;
-use crate::format::now_ms;
+use serde_json::json;
+
+use crate::cli::{Output, Runner};
+use crate::format::{iso, now_ms};
+use crate::oauth::{Auth, LoginReq};
 use crate::settings::Settings;
+use crate::state::{Services, State};
 use crate::targets::{Paths, Target, normalize};
 
-/// `legacy` plays a daemon that predates `/api/auth` and `/api/activity`.
-#[derive(Default)]
-pub struct FakeApi {
-    pub legacy: bool,
+pub const CALL_OUTPUT: &str = "hello from /tmp/notes.txt";
+
+const USER_CONFIG: &str = r#"{
+  "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"] },
+  "github": { "command": "github-mcp-server", "args": ["stdio"], "env": { "GITHUB_TOKEN": "ghp_secretsecret" } },
+  "linear": { "url": "https://mcp.linear.app/mcp" },
+  "internal-api": { "url": "https://mcp.internal.example/mcp", "headers": { "Authorization": "Bearer abc.def" } },
+  "figma": { "url": "https://mcp.figma.com/mcp", "oauth": { "clientId": "figma-app", "scope": "files:read" } },
+  "events": { "type": "websocket", "url": "wss://events.example/mcp" }
+}"#;
+
+/// Writes through a temp file, so parallel tests never see a torn file.
+fn put(path: &Path, text: &str) {
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new("/")));
+    let tmp = path.with_extension(format!("{}.{:?}.tmp", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
 }
 
-/// A small config tree in the temp dir: a home with a user config, projects under
-/// `~/dev`, and a standalone config file. Safe to call again.
+/// A small home in the temp dir: a user config, projects under `~/dev`, a standalone
+/// config file, an OAuth store and an activity log. Safe to call again.
 pub fn config_tree() -> Paths {
-    let root = std::env::temp_dir().join("mcpu-dash-fixture");
-    let home = root.join("home");
+    let home = std::env::temp_dir().join("mcpu-dash-fixture").join("home");
     let files = [
-        ".config/mcpu/config.json",
-        "dev/api/.config/mcpu/config.json",
-        "dev/web/.config/mcpu/config.json",
-        "dev/web/.config/mcpu/config.local.json",
-        "dev/infra/tools/.config/mcpu/config.local.json",
-        "dev/web/node_modules/pkg/.config/mcpu/config.json",
-        "dev/notes/README.md",
-        "work/mcpu-ci.json",
+        (".config/mcpu/config.json", USER_CONFIG),
+        ("dev/api/.config/mcpu/config.json", r#"{ "api-db": { "command": "pg-mcp", "env": { "PGPASSWORD": "hunter2" } } }"#),
+        ("dev/web/.config/mcpu/config.json", r#"{ "web-preview": { "url": "http://localhost:5173/mcp" }, }"#),
+        ("dev/web/.config/mcpu/config.local.json", r#"{ "web-preview": { "url": "http://127.0.0.1:5173/mcp" }, "github": { "command": "github-mcp-server", "enabled": false } }"#),
+        ("dev/infra/tools/.config/mcpu/config.local.json", r#"{ "terraform": { "command": "tf-mcp" } }"#),
+        ("dev/web/node_modules/pkg/.config/mcpu/config.json", "{}"),
+        ("dev/notes/README.md", "# notes"),
+        ("work/mcpu-ci.json", r#"{ "ci-runner": { "command": "./bin/ci-mcp" } }"#),
     ];
-    for f in files {
-        let path = home.join(f);
-        if !path.is_file() {
-            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&home));
-            let _ = std::fs::write(&path, "{}");
-        }
+    for (f, body) in files {
+        put(&home.join(f), body);
     }
     let home = normalize(&home);
-    Paths { config_home: home.join(".config"), home }
+    let paths = Paths::for_home(home);
+    write_store(&paths);
+    write_activity(&paths);
+    paths
+}
+
+fn write_store(paths: &Paths) {
+    let soon = iso(now_ms() + 3 * 3_600_000);
+    let past = iso(now_ms() - 600_000);
+    let meta = json!({
+        "version": 1,
+        "servers": {
+            "linear@https://mcp.linear.app/mcp": {
+                "server": "linear", "serverUrl": "https://mcp.linear.app/mcp", "issuer": "https://mcp.linear.app",
+                "clientId": "https://mcpu.pages.dev/oauth/client.json", "redirectUri": "http://127.0.0.1:47613/callback",
+                "scope": "read write", "tokenEndpointAuthMethod": "none", "loggedIn": true, "tokensExpireAt": soon, "updatedAt": past
+            },
+            "figma@https://mcp.figma.com/mcp": {
+                "server": "figma", "serverUrl": "https://mcp.figma.com/mcp", "issuer": "https://www.figma.com",
+                "clientId": "figma-app", "scope": "files:read", "loggedIn": true, "tokensExpireAt": past, "updatedAt": past
+            }
+        }
+    });
+    put(&paths.config_home.join("mcpu/oauth.json"), &serde_json::to_string_pretty(&meta).unwrap_or_default());
+}
+
+fn write_activity(paths: &Paths) {
+    let now = now_ms();
+    let line = |ago: u64, v: serde_json::Value| {
+        let mut v = v;
+        v["ts"] = (now - ago).into();
+        v["pid"] = 4242.into();
+        v["cwd"] = "/Users/me/dev/web".into();
+        v.to_string()
+    };
+    let lines = [
+        line(3_720_000, json!({ "type": "connect", "server": "filesystem" })),
+        line(600_000, json!({ "type": "connect", "server": "linear" })),
+        line(95_000, json!({ "type": "call", "server": "linear", "tool": "list_issues", "durationMs": 412, "ok": true })),
+        line(60_000, json!({ "type": "stderr", "server": "filesystem", "message": "Warning: watching /tmp" })),
+        line(4_000, json!({ "type": "error", "server": "filesystem", "tool": "read_file", "durationMs": 8, "ok": false, "message": "ENOENT: no such file" })),
+        line(3_000, json!({ "type": "call", "server": "filesystem", "tool": "read_file", "durationMs": 6, "ok": true })),
+    ];
+    put(&paths.mcpu_state_dir().join(crate::activity::FILE), &(lines.join("\n") + "\n"));
 }
 
 /// Fixture settings: scan `~/dev`, with a config file in the recent list.
 pub fn settings(paths: &Paths) -> Settings {
-    Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))] }
+    Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))], mcpu: None }
 }
 
-pub fn daemons() -> Vec<DaemonFile> {
-    vec![
-        DaemonFile { pid: 41_200, ppid: 0, port: 51_234, start_time: "2026-12-23T08:00:00.000Z".into() },
-        DaemonFile { pid: 41_377, ppid: 39_010, port: 51_290, start_time: "2026-12-23T09:30:00.000Z".into() },
-    ]
-}
+/// Plays `mcpu info` and `mcpu call` for the fixture servers.
+pub struct FakeCli;
 
-pub fn servers() -> Vec<ServerInfo> {
-    vec![
-        ServerInfo {
-            name: "filesystem".into(),
-            kind: "stdio".into(),
-            command: Some("npx".into()),
-            args: Some(vec!["-y".into(), "@modelcontextprotocol/server-filesystem".into(), "/tmp".into()]),
-            ..Default::default()
-        },
-        ServerInfo {
-            name: "github".into(),
-            kind: "stdio".into(),
-            command: Some("github-mcp-server".into()),
-            args: Some(vec!["stdio".into()]),
-            env: Some([("GITHUB_TOKEN".to_owned(), "ghp_secretsecret".to_owned())].into()),
-            ..Default::default()
-        },
-        ServerInfo {
-            name: "linear".into(),
-            kind: "http".into(),
-            url: Some("https://mcp.linear.app/mcp".into()),
-            ..Default::default()
-        },
-        ServerInfo {
-            name: "internal-api".into(),
-            kind: "http".into(),
-            url: Some("https://mcp.internal.example/mcp".into()),
-            headers: Some([("Authorization".to_owned(), "Bearer abc.def".to_owned())].into()),
-            ..Default::default()
-        },
-    ]
-}
-
-pub fn auth() -> Vec<AuthStatus> {
-    vec![
-        AuthStatus {
-            server: "linear".into(),
-            url: "https://mcp.linear.app/mcp".into(),
-            logged_in: true,
-            scope: Some("read write".into()),
-            expires_at: Some("2026-12-24T08:00:00.000Z".into()),
-            updated_at: Some("2026-12-23T08:00:00.000Z".into()),
-        },
-        AuthStatus { server: "internal-api".into(), url: "https://mcp.internal.example/mcp".into(), logged_in: false, ..Default::default() },
-    ]
-}
-
-pub fn connections() -> Vec<Connection> {
-    let now = now_ms();
-    vec![
-        Connection { id: 1, server: "filesystem".into(), status: "connected".into(), connected_at: now - 3_720_000, last_used: now - 4_000, closed_at: None },
-        Connection { id: 2, server: "linear".into(), status: "connected".into(), connected_at: now - 600_000, last_used: now - 95_000, closed_at: None },
-    ]
-}
-
-pub fn tools(server: &str) -> Vec<Tool> {
+fn tools_json(server: &str) -> serde_json::Value {
     match server {
-        "filesystem" => vec![
-            Tool {
-                name: "read_file".into(),
-                description: Some("Read the complete contents of a file.".into()),
-                input_schema: json!({
+        "filesystem" => json!([
+            {
+                "name": "read_file",
+                "description": "Read the complete contents of a file.",
+                "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "File to read" },
@@ -122,12 +120,12 @@ pub fn tools(server: &str) -> Vec<Tool> {
                         "follow_links": { "type": "boolean" }
                     },
                     "required": ["path"]
-                }),
+                }
             },
-            Tool {
-                name: "search_files".into(),
-                description: Some("Recursively search for files matching a pattern.".into()),
-                input_schema: json!({
+            {
+                "name": "search_files",
+                "description": "Recursively search for files matching a pattern.",
+                "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string" },
@@ -135,77 +133,51 @@ pub fn tools(server: &str) -> Vec<Tool> {
                         "excludePatterns": { "type": "array", "items": { "type": "string" } }
                     },
                     "required": ["path", "pattern"]
-                }),
-            },
-        ],
-        _ => vec![Tool { name: "ping".into(), description: Some("Check the server answers.".into()), input_schema: json!({ "type": "object" }) }],
+                }
+            }
+        ]),
+        _ => json!({ "name": "ping", "description": "Check the server answers.", "inputSchema": { "type": "object" } }),
     }
 }
 
-pub fn activity() -> ActivityPage {
-    let now = now_ms();
-    let ev = |seq: u64, ago: u64, kind: &str, server: &str| ActivityEvent { seq, ts: now - ago, kind: kind.into(), server: server.into(), ..Default::default() };
-    ActivityPage {
-        events: vec![
-            ActivityEvent { connection_id: Some(1), ..ev(1, 3_720_000, "connect", "filesystem") },
-            ActivityEvent { connection_id: Some(2), ..ev(2, 600_000, "connect", "linear") },
-            ActivityEvent { tool: Some("list_issues".into()), duration_ms: Some(412.0), ok: Some(true), ..ev(3, 95_000, "call", "linear") },
-            ActivityEvent { message: Some("Warning: watching /tmp".into()), ..ev(4, 60_000, "stderr", "filesystem") },
-            ActivityEvent { tool: Some("read_file".into()), duration_ms: Some(8.0), ok: Some(false), message: Some("ENOENT: no such file".into()), ..ev(5, 4_000, "error", "filesystem") },
-            ActivityEvent { tool: Some("read_file".into()), duration_ms: Some(6.0), ok: Some(true), ..ev(6, 3_000, "call", "filesystem") },
-        ],
-        last_seq: 6,
-    }
-}
-
-pub fn tool_result() -> Value {
-    json!({ "content": [{ "type": "text", "text": "hello from /tmp/notes.txt\n" }], "isError": false })
-}
-
-impl Api for FakeApi {
-    fn daemons(&self) -> Vec<DaemonFile> {
-        daemons()
-    }
-    fn daemon(&self, port: u16) -> ApiResult<DaemonStatus> {
-        let d = daemons().into_iter().find(|d| d.port == port).ok_or(ApiError::Transport("connection refused".into()))?;
-        Ok(DaemonStatus { pid: d.pid, port, uptime: if d.ppid == 0 { 9_240.0 } else { 3_840.0 } })
-    }
-    fn servers(&self, _: u16) -> ApiResult<Vec<ServerInfo>> {
-        Ok(servers())
-    }
-    fn auth(&self, _: u16) -> ApiResult<Vec<AuthStatus>> {
-        if self.legacy { Err(ApiError::NotAvailable) } else { Ok(auth()) }
-    }
-    fn login(&self, _: u16, _: &str) -> ApiResult<()> {
-        if self.legacy { Err(ApiError::NotAvailable) } else { Ok(()) }
-    }
-    fn logout(&self, _: u16, _: &str) -> ApiResult<()> {
-        if self.legacy { Err(ApiError::NotAvailable) } else { Ok(()) }
-    }
-    fn connections(&self, _: u16) -> ApiResult<Vec<Connection>> {
-        Ok(connections())
-    }
-    fn connect(&self, _: u16, _: &str) -> ApiResult<()> {
-        Ok(())
-    }
-    fn disconnect(&self, _: u16, _: u64) -> ApiResult<()> {
-        Ok(())
-    }
-    fn tools(&self, _: u16, server: &str) -> ApiResult<Vec<Tool>> {
+impl Runner for FakeCli {
+    fn run(&self, _: &Path, args: &[String], _: &Path) -> Result<Output, String> {
+        let cmd = args.iter().position(|a| a == "info" || a == "call").ok_or("unexpected command")?;
+        let server = args.get(cmd + 1).map(String::as_str).unwrap_or("");
         if server == "github" {
-            return Err(ApiError::Daemon { status: 503, code: "NOT_CONNECTED".into(), message: "Server 'github' is not connected".into() });
+            return Ok(Output { ok: false, stdout: String::new(), stderr: "Server \"github\" failed to start: spawn github-mcp-server ENOENT\n".into() });
         }
-        Ok(tools(server))
+        let stdout = if args[cmd] == "info" { tools_json(server).to_string() } else { format!("{CALL_OUTPUT}\n") };
+        Ok(Output { ok: true, stdout, stderr: String::new() })
     }
-    fn execute(&self, _: u16, _: &str, _: &str, _: Value) -> ApiResult<Value> {
-        Ok(tool_result())
+}
+
+/// Logins succeed at once; logouts fail, so error paths show.
+pub struct FakeAuth;
+
+impl Auth for FakeAuth {
+    fn login(&self, req: &LoginReq, _: &AtomicBool, on_url: &mut dyn FnMut(&str)) -> Result<(), String> {
+        on_url(&format!("https://auth.example/authorize?client_id={}", req.server));
+        Ok(())
     }
-    fn activity(&self, _: u16, after: Option<u64>) -> ApiResult<ActivityPage> {
-        if self.legacy {
-            return Err(ApiError::NotAvailable);
-        }
-        let mut page = activity();
-        page.events.retain(|e| after.is_none_or(|a| e.seq > a));
-        Ok(page)
+    fn refresh(&self, _: &LoginReq) -> Result<(), String> {
+        Ok(())
+    }
+    fn logout(&self, _: &LoginReq) -> Result<(), String> {
+        Err("fixture logout failed".into())
+    }
+}
+
+impl State {
+    /// The fixture home with fakes; jobs run inline so a headless frame shows data.
+    pub fn with_fixtures() -> State {
+        let paths = config_tree();
+        let settings = settings(&paths);
+        let mut s = State::new(Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth) }, paths, settings, None);
+        s.sync = true;
+        s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
+        s.rescan();
+        s.poll_activity();
+        s
     }
 }

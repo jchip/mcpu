@@ -1,28 +1,30 @@
-//! Finds running mcpu daemons from their `daemon.<ppid>-<pid>.json` files.
+//! Best-effort notice to running mcpu daemons after the dashboard changes config or OAuth
+//! state. The dashboard never reads data from a daemon.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::time::Duration;
 
 use serde::Deserialize;
 
 /// One daemon file: `{ pid, ppid, port, startTime }`. `ppid` 0 means a shared daemon.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DaemonFile {
     pub pid: u32,
     pub ppid: u32,
     pub port: u16,
-    #[serde(default)]
-    pub start_time: String,
 }
 
-/// `$XDG_DATA_HOME/mcpu`, or `~/.local/share/mcpu`.
-pub fn data_dir() -> PathBuf {
-    match std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        Some(xdg) => PathBuf::from(xdg).join("mcpu"),
-        None => {
-            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-            home.join(".local").join("share").join("mcpu")
-        }
+/// The reload request a daemon understands.
+pub fn reload_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/api/daemon/_reload")
+}
+
+/// Asks each live daemon in `dir` (`$XDG_DATA_HOME/mcpu`) to reload. Failures are ignored.
+pub fn notify_daemons(dir: &Path) {
+    let config = rune_http::ClientConfig::new().proxy(rune_http::ProxyConfig::None).connect_timeout(Some(Duration::from_secs(1))).timeout(Some(Duration::from_secs(5)));
+    let client = rune_http::Client::with_config(config);
+    for d in discover(dir, pid_alive) {
+        let _ = client.send(&rune_http::Request::post(reload_url(d.port)));
     }
 }
 
@@ -75,18 +77,13 @@ pub fn pid_alive(_pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("mcpu-dash-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
+    use crate::targets::tests::temp_dir;
+    use std::io::{Read, Write};
 
     #[test]
     fn parses_a_daemon_file() {
         let d = parse(r#"{ "pid": 42, "ppid": 0, "port": 7777, "startTime": "2026-12-23T10:00:00.000Z" }"#).unwrap();
-        assert_eq!(d, DaemonFile { pid: 42, ppid: 0, port: 7777, start_time: "2026-12-23T10:00:00.000Z".into() });
+        assert_eq!(d, DaemonFile { pid: 42, ppid: 0, port: 7777 });
         assert!(parse("{ \"pid\": 1 }").is_err());
     }
 
@@ -125,5 +122,27 @@ mod tests {
     #[test]
     fn own_pid_is_alive() {
         assert!(pid_alive(std::process::id()));
+    }
+
+    #[test]
+    fn notify_posts_reload_to_live_daemons_and_ignores_failures() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let n = s.read(&mut buf).unwrap();
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let dir = temp_dir("notify");
+        let me = std::process::id();
+        std::fs::write(dir.join(format!("daemon.0-{me}.json")), format!(r#"{{"pid":{me},"ppid":0,"port":{port}}}"#)).unwrap();
+        // A live pid whose port refuses connections must not stop the others.
+        std::fs::write(dir.join(format!("daemon.1-{me}.json")), format!(r#"{{"pid":{me},"ppid":1,"port":1}}"#)).unwrap();
+        notify_daemons(&dir);
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /api/daemon/_reload HTTP/1.1"), "{request}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

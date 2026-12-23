@@ -1,28 +1,22 @@
-//! Logs & activity: the daemon's recent events, newest first, filtered by server and type.
+//! Activity: events mcpu CLI runs logged, newest first, filtered by server and type.
 
 use rune::{El, col, row, text};
 use rune_kit::{Badge, BadgeVariant, Kit};
 
-use super::{card, choice, load_error, muted, scroll_body};
-use crate::api::{ActivityEvent, ApiError};
+use super::{card, choice, hint, muted, scroll_body};
+use crate::activity::ActivityEvent;
 use crate::format::clock;
 use crate::state::State;
 
 const KINDS: [&str; 5] = ["call", "error", "stderr", "connect", "disconnect"];
-/// Rows drawn at once; the log itself keeps the daemon's last 1000.
+/// Rows drawn at once; the log itself keeps the last 1000.
 const SHOWN: usize = 300;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    if s.port.is_none() {
-        return muted(k, "Pick a daemon to see its activity.");
-    }
-    if s.activity_error == Some(ApiError::NotAvailable) {
-        return load_error(k, "Activity", &ApiError::NotAvailable);
-    }
 
     let mut servers = row().key("filter-server").flex_wrap().gap(6.0).items_center().child(text("Server").font(k.ty.small_medium).color(k.c.text_faint).w(50.0));
     servers = servers.child(choice("All", s.filter_server.is_none()).on_press(|s: &mut State| s.filter_server = None).build(k));
-    for name in s.server_names() {
+    for name in s.activity.servers() {
         let on = s.filter_server.as_deref() == Some(name.as_str());
         let label = name.clone();
         servers = servers.child(choice(&label, on).on_press(move |s: &mut State| s.filter_server = Some(name.clone())).build(k));
@@ -35,18 +29,16 @@ pub fn view(s: &State, k: &Kit) -> El {
     }
 
     let mut list = scroll_body("activity-list").gap(4.0);
-    if let Some(e) = &s.activity_error {
-        list = list.child(load_error(k, "Activity", e));
-    }
     let mut shown = 0;
     for event in s.activity.filtered(s.filter_server.as_deref(), s.filter_kind.as_deref()).take(SHOWN) {
         list = list.child(event_row(k, event));
         shown += 1;
     }
-    if shown == 0 && s.activity_error.is_none() {
-        list = list.child(muted(k, if s.activity.last_seq.is_none() { "Loading…" } else { "No activity yet." }));
+    if shown == 0 {
+        list = list.child(muted(k, if s.activity.loaded() { "No activity yet." } else { "Loading…" }));
     }
-    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(servers).child(kinds).child(list)
+    let source = format!("Tailing {}", s.paths.tilde(&s.activity_dir().join(crate::activity::FILE)));
+    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(hint(k, source).key("activity-source")).child(servers).child(kinds).child(list)
 }
 
 fn event_row(k: &Kit, e: &ActivityEvent) -> El {
@@ -58,9 +50,6 @@ fn event_row(k: &Kit, e: &ActivityEvent) -> El {
         _ => BadgeVariant::Subtle,
     };
     let mut what = e.tool.clone().unwrap_or_default();
-    if let Some(id) = e.connection_id.filter(|_| what.is_empty()) {
-        what = format!("connection #{id}");
-    }
     if let Some(ms) = e.duration_ms {
         what = format!("{what}  {ms:.0} ms");
     }
