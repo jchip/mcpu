@@ -48,6 +48,18 @@ vi.mock('@modelcontextprotocol/sdk/client/stdio.js', () => ({
   }),
 }));
 
+vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
+  StreamableHTTPClientTransport: vi.fn().mockImplementation(() => ({
+    close: vi.fn().mockResolvedValue(undefined),
+  })),
+}));
+
+// Keep OAuth persistence off disk
+vi.mock('../src/oauth-store.ts', () => ({
+  loadOAuthData: vi.fn().mockResolvedValue(undefined),
+  saveOAuthData: vi.fn().mockResolvedValue('/fake/data.json'),
+}));
+
 describe('MCPClient', () => {
   let client: MCPClient;
 
@@ -370,6 +382,35 @@ describe('MCPClient', () => {
       });
 
       expect(operations).toEqual(['list', 'call']);
+    });
+  });
+
+  describe('http OAuth', () => {
+    it('passes an authProvider when no credential headers are set', async () => {
+      const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+      const config: MCPServerConfig = { type: 'http', url: 'https://mcp.example.test/mcp' };
+
+      const connection = await client.connect('remote', config);
+
+      const options = vi.mocked(StreamableHTTPClientTransport).mock.calls[0][1];
+      expect(options?.authProvider).toBeDefined();
+      // Unused flow is disposed after connect
+      expect(connection.oauthFlow).toBeUndefined();
+    });
+
+    it('skips the authProvider when an Authorization header is set', async () => {
+      const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+      const config: MCPServerConfig = {
+        type: 'http',
+        url: 'https://mcp.example.test/mcp',
+        headers: { Authorization: 'Bearer token' },
+      };
+
+      await client.connect('remote', config);
+
+      const options = vi.mocked(StreamableHTTPClientTransport).mock.calls[0][1];
+      expect(options?.authProvider).toBeUndefined();
+      expect(options?.requestInit).toEqual({ headers: { Authorization: 'Bearer token' } });
     });
   });
 });

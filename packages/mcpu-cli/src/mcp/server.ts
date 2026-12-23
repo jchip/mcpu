@@ -209,6 +209,7 @@ Commands: argv=[cmd, ...args], params={}
 - Disconnect: ["disconnect", "connName"]
 - Reconnect: ["reconnect", "connName"] (shortcut for disconnect + connect)
 - Set config: ["setConfig", "server"], {extraArgs?:[], env?:{}, requestTimeout?:ms}
+- Auth: ["auth", "server"]  # Detect auth requirements and run OAuth flow if needed
 - Batch: ["batch"], {timeout?:ms, resp_mode?:auto|full|summary|refs}, batch={id:{argv,params}}
 - Exec JS: ["exec"], {file?:string, code?:string, timeout?:ms}
   - API: mcpuMux({argv,params}):Promise<any>

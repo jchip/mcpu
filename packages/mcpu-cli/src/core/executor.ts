@@ -11,6 +11,7 @@ import { isStdioConfig, isUrlConfig, isWebSocketConfig, type CollapseOptionalsCo
 import { fuzzyMatch } from '../utils/fuzzy.ts';
 import { getErrorMessage } from '../utils/error.ts';
 import { resolveContextConfig, injectContext, type ContextValues } from '../utils/context-injection.ts';
+import { getMcpuDataPath, loadOAuthData } from '../oauth-store.ts';
 
 /**
  * Core command executor - shared logic for CLI and daemon
@@ -303,6 +304,10 @@ export interface ConnectionsCommandArgs {
 
 export interface ReloadCommandArgs {
   // No args needed
+}
+
+export interface AuthCommandArgs {
+  server: string;
 }
 
 /**
@@ -1775,6 +1780,84 @@ async function executeReloadCommand(
   }
 }
 
+/**
+ * Auth command - detect and complete auth flow for remote HTTP MCP servers
+ */
+async function executeAuthCommand(
+  args: AuthCommandArgs,
+  options: ExecuteOptions
+): Promise<CommandResult> {
+  const { server } = args;
+  const ctx = getContext(options);
+
+  try {
+    const discovery = new ConfigDiscovery({
+      configFile: ctx.configFile,
+      verbose: ctx.verbose,
+    });
+    await discovery.loadConfigs(ctx.cwd);
+
+    const config = discovery.getServer(server);
+    if (!config) {
+      return {
+        success: false,
+        error: `Server "${server}" not found in config`,
+        exitCode: 1,
+      };
+    }
+
+    if (!isUrlConfig(config) || isWebSocketConfig(config)) {
+      return {
+        success: false,
+        error: `Server "${server}" is not an HTTP MCP server`,
+        exitCode: 1,
+      };
+    }
+
+    const client = new MCPClient();
+    const connection = await client.connect(server, config);
+    const oauthTriggered = connection.oauthFlow?.wasStarted() ?? false;
+
+    await client.disconnect(connection);
+
+    const saved = await loadOAuthData(server, config.url);
+    if (!saved || !saved.tokens) {
+      if (oauthTriggered) {
+        return {
+          success: false,
+          error: `OAuth flow completed but no tokens were saved for "${server}"`,
+          exitCode: 1,
+        };
+      }
+      return {
+        success: true,
+        output: `No auth required for "${server}" (or server did not require OAuth).`,
+        exitCode: 0,
+      };
+    }
+
+    const lines: string[] = [];
+    lines.push(`Authentication successful for "${server}"`);
+    lines.push(`Saved OAuth credentials to: ${getMcpuDataPath()}`);
+    lines.push(`Token updated at: ${saved.updatedAt}`);
+    if (saved.scope) {
+      lines.push(`Scope: ${saved.scope}`);
+    }
+
+    return {
+      success: true,
+      output: lines.join('\n'),
+      exitCode: 0,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      error: `Failed to authenticate "${server}": ${getErrorMessage(error)}`,
+      exitCode: 1,
+    };
+  }
+}
+
 export async function executeCommand(
   command: string,
   args: any,
@@ -1803,6 +1886,8 @@ export async function executeCommand(
       return executeConfigCommand(args, options);
     case 'reload':
       return executeReloadCommand(args, options);
+    case 'auth':
+      return executeAuthCommand(args, options);
     default:
       return {
         success: false,

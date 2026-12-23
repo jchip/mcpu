@@ -335,6 +335,19 @@ describe('Core - coreExecute', () => {
       );
     });
 
+    it('should parse auth command', async () => {
+      await coreExecute({
+        argv: ['auth', 'figma'],
+      });
+
+      expect(executeCommand).toHaveBeenCalledWith(
+        'auth',
+        expect.objectContaining({
+          server: 'figma',
+        }),
+        expect.any(Object)
+      );
+    });
   });
 
   describe('error handling', () => {

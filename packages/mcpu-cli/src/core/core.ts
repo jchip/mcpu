@@ -160,6 +160,10 @@ function createParserCLI() {
         reload: {
           desc: 'Reload config from disk (daemon/MCP mode)',
         },
+        auth: {
+          desc: 'Authenticate to a remote HTTP MCP server and save OAuth credentials',
+          args: '<server string>',
+        },
         batch: {
           desc: 'Execute multiple tool calls in a single request',
         },
@@ -380,6 +384,11 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
         return await executeCommand('reload', {}, globalOptions);
       }
 
+      case 'auth': {
+        return await executeCommand('auth', {
+          server: args.server as string,
+        }, globalOptions);
+      }
 
       case 'batch': {
         // Batch command: batch contains the call map, params contains options (timeout, resp_mode)

@@ -2,14 +2,22 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js';
+import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { jsonSchemaValidator, JsonSchemaType } from '@modelcontextprotocol/sdk/validation/index.js';
-import type { MCPServerConfig, StdioConfig } from './types.ts';
-import { isStdioConfig, DEFAULT_REQUEST_TIMEOUT_MS } from './types.ts';
+import type { HttpConfig, MCPServerConfig, StdioConfig } from './types.ts';
+import { isHttpConfig, isStdioConfig, DEFAULT_REQUEST_TIMEOUT_MS } from './types.ts';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { logServerSpawn, logServerError } from './logging.ts';
 import type pino from 'pino';
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { loadOAuthData, saveOAuthData, type OAuthServerData } from './oauth-store.ts';
 
 /**
  * Recursively remove additionalProperties: false from a JSON schema
@@ -64,6 +72,358 @@ export interface MCPConnection {
   connectionId?: string;  // Optional connection ID from daemon
   stderrBuffer?: string[];  // Buffer for stderr output from stdio servers
   logger?: pino.Logger;  // Optional logger instance
+  oauthFlow?: OAuthAuthFlow;
+}
+
+const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
+const CREDENTIAL_HEADERS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'x-api-key',
+  'api-key',
+  'x-auth-token',
+  'x-access-token',
+]);
+
+function hasCredentialHeaders(headers?: Record<string, string>): boolean {
+  if (!headers) return false;
+  return Object.keys(headers).some(key => CREDENTIAL_HEADERS.has(key.toLowerCase()));
+}
+
+class OAuthAuthFlow implements OAuthClientProvider {
+  private callbackServer: HttpServer;
+  private redirectUri: string;
+  private started = false;
+  private clientInfo?: OAuthClientInformationMixed;
+  private savedTokens?: OAuthTokens;
+  private verifier?: string;
+  private expectedState?: string;
+  private authCodeResolve?: (code: string) => void;
+  private authCodeReject?: (error: Error) => void;
+  private authCodePromise: Promise<string>;
+  private readonly metadata: OAuthClientMetadata;
+  private readonly callbackPath: string;
+
+  private constructor(
+    private readonly serverName: string,
+    private readonly oauthConfig: HttpConfig['oauth'],
+    persistedData: OAuthServerData | undefined,
+    private readonly logger?: pino.Logger
+  ) {
+    this.callbackServer = createServer(this.handleCallback.bind(this));
+    this.authCodePromise = new Promise<string>((resolve, reject) => {
+      this.authCodeResolve = resolve;
+      this.authCodeReject = reject;
+    });
+    this.redirectUri = oauthConfig?.redirectUri || persistedData?.redirectUri || 'http://127.0.0.1/callback';
+    this.callbackPath = new URL(this.redirectUri).pathname || '/callback';
+    this.metadata = {
+      client_name: `mcpu-${serverName}`,
+      redirect_uris: [this.redirectUri],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      scope: oauthConfig?.scope || persistedData?.scope || 'mcp:tools',
+    };
+
+    const tokenEndpointAuthMethod = oauthConfig?.tokenEndpointAuthMethod || persistedData?.tokenEndpointAuthMethod;
+    if (tokenEndpointAuthMethod) {
+      this.metadata.token_endpoint_auth_method = tokenEndpointAuthMethod as 'client_secret_basic' | 'client_secret_post' | 'none';
+    }
+
+    if (oauthConfig?.clientId) {
+      const info: OAuthClientInformationMixed = {
+        client_id: oauthConfig.clientId,
+      };
+      if (oauthConfig.clientSecret) {
+        info.client_secret = oauthConfig.clientSecret;
+      }
+      if (oauthConfig.tokenEndpointAuthMethod) {
+        (info as { token_endpoint_auth_method?: string }).token_endpoint_auth_method =
+          oauthConfig.tokenEndpointAuthMethod;
+      }
+      this.clientInfo = info;
+    }
+
+    if (persistedData?.clientInformation) {
+      this.clientInfo = {
+        ...persistedData.clientInformation,
+        ...this.clientInfo,
+      };
+    }
+    if (persistedData?.tokens) {
+      this.savedTokens = persistedData.tokens;
+    }
+  }
+
+  static async create(
+    serverName: string,
+    oauthConfig?: HttpConfig['oauth'],
+    persistedData?: OAuthServerData,
+    logger?: pino.Logger
+  ): Promise<OAuthAuthFlow> {
+    const flow = new OAuthAuthFlow(serverName, oauthConfig, persistedData, logger);
+    await flow.startCallbackServer();
+    return flow;
+  }
+
+  get redirectUrl(): string {
+    return this.redirectUri;
+  }
+
+  get clientMetadata(): OAuthClientMetadata {
+    return this.metadata;
+  }
+
+  async state(): Promise<string> {
+    this.expectedState = randomUUID();
+    return this.expectedState;
+  }
+
+  clientInformation(): OAuthClientInformationMixed | undefined {
+    return this.clientInfo;
+  }
+
+  saveClientInformation(clientInformation: OAuthClientInformationMixed): void {
+    this.clientInfo = clientInformation;
+  }
+
+  tokens(): OAuthTokens | undefined {
+    return this.savedTokens;
+  }
+
+  saveTokens(tokens: OAuthTokens): void {
+    this.savedTokens = tokens;
+  }
+
+  redirectToAuthorization(authorizationUrl: URL): void {
+    this.started = true;
+    const url = authorizationUrl.toString();
+
+    this.logger?.info({ server: this.serverName, url }, 'OAuth authorization required');
+    console.error(`[mcpu] OAuth authorization required for "${this.serverName}".`);
+    console.error(`[mcpu] Open this URL to continue: ${url}`);
+    console.error('[mcpu] If redirect to localhost fails, paste the full callback URL or just the "code" here in terminal.');
+
+    this.openBrowser(url);
+  }
+
+  saveCodeVerifier(codeVerifier: string): void {
+    this.verifier = codeVerifier;
+  }
+
+  codeVerifier(): string {
+    if (!this.verifier) {
+      throw new Error('OAuth code verifier is missing');
+    }
+    return this.verifier;
+  }
+
+  async waitForAuthorizationCode(timeoutMs = OAUTH_CALLBACK_TIMEOUT_MS): Promise<string> {
+    if (!this.started) {
+      throw new Error('OAuth flow did not start');
+    }
+
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<string>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for OAuth callback after ${Math.round(timeoutMs / 1000)}s`));
+      }, timeoutMs);
+    });
+
+    const pending: Array<Promise<string>> = [this.authCodePromise, timeout];
+
+    let manual: { promise: Promise<string>; close: () => void } | undefined;
+    if (process.stdin.isTTY) {
+      manual = this.waitForManualAuthorizationInput();
+      pending.push(manual.promise);
+    }
+
+    try {
+      return await Promise.race(pending);
+    } finally {
+      // Release the timer and stdin so the process can exit.
+      clearTimeout(timer);
+      manual?.close();
+    }
+  }
+
+  wasStarted(): boolean {
+    return this.started;
+  }
+
+  hasCredentials(): boolean {
+    return Boolean(this.clientInfo || this.savedTokens);
+  }
+
+  getPersistedData(serverUrl: string): Omit<OAuthServerData, 'updatedAt'> {
+    return {
+      serverUrl,
+      clientInformation: this.clientInfo,
+      tokens: this.savedTokens,
+      redirectUri: this.redirectUri,
+      scope: this.metadata.scope,
+      tokenEndpointAuthMethod: this.metadata.token_endpoint_auth_method as 'client_secret_basic' | 'client_secret_post' | 'none' | undefined,
+    };
+  }
+
+  async dispose(): Promise<void> {
+    await new Promise<void>((resolve) => {
+      this.callbackServer.close(() => resolve());
+    });
+  }
+
+  private async startCallbackServer(): Promise<void> {
+    const redirectUrl = new URL(this.redirectUri);
+    if (redirectUrl.protocol !== 'http:') {
+      throw new Error(`OAuth redirectUri must use http: ${this.redirectUri}`);
+    }
+
+    const host = redirectUrl.hostname;
+    if (host !== '127.0.0.1' && host !== 'localhost') {
+      throw new Error(`OAuth redirectUri host must be localhost or 127.0.0.1: ${this.redirectUri}`);
+    }
+
+    const requestedPort = redirectUrl.port ? Number(redirectUrl.port) : 0;
+
+    await new Promise<void>((resolve, reject) => {
+      this.callbackServer.once('error', reject);
+      this.callbackServer.listen(requestedPort, host, () => {
+        this.callbackServer.off('error', reject);
+        resolve();
+      });
+    });
+
+    const addr = this.callbackServer.address() as AddressInfo;
+    if (!redirectUrl.port || requestedPort === 0) {
+      this.redirectUri = `http://${host}:${addr.port}${this.callbackPath}`;
+    }
+    this.metadata.redirect_uris = [this.redirectUri];
+  }
+
+  private handleCallback(req: IncomingMessage, res: ServerResponse): void {
+    const host = new URL(this.redirectUri).host;
+    const requestUrl = new URL(req.url ?? '/', `http://${host}`);
+
+    if (requestUrl.pathname !== this.callbackPath) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('Not found');
+      return;
+    }
+
+    const error = requestUrl.searchParams.get('error');
+    if (error) {
+      this.authCodeReject?.(new Error(`OAuth authorization failed: ${error}`));
+      res.writeHead(400, { 'Content-Type': 'text/html' });
+      res.end('<html><body><h1>Authorization failed</h1></body></html>');
+      return;
+    }
+
+    const returnedState = requestUrl.searchParams.get('state');
+    if (this.expectedState && returnedState !== this.expectedState) {
+      this.authCodeReject?.(new Error('OAuth callback state mismatch'));
+      res.writeHead(400, { 'Content-Type': 'text/html' });
+      res.end('<html><body><h1>Invalid OAuth state</h1></body></html>');
+      return;
+    }
+
+    const code = requestUrl.searchParams.get('code');
+    if (!code) {
+      this.authCodeReject?.(new Error('OAuth callback missing authorization code'));
+      res.writeHead(400, { 'Content-Type': 'text/html' });
+      res.end('<html><body><h1>Missing authorization code</h1></body></html>');
+      return;
+    }
+
+    this.authCodeResolve?.(code);
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<html><body><h1>Authorization complete. You can close this tab.</h1></body></html>');
+  }
+
+  private openBrowser(url: string): void {
+    let command = 'xdg-open';
+    let args = [url];
+
+    if (process.platform === 'darwin') {
+      command = 'open';
+      args = [url];
+    } else if (process.platform === 'win32') {
+      command = 'cmd';
+      args = ['/c', 'start', '', url];
+    }
+
+    const proc = spawn(command, args, {
+      stdio: 'ignore',
+      detached: true,
+    });
+
+    proc.on('error', (error) => {
+      this.logger?.warn({ error: String(error), url }, 'Failed to open OAuth URL in browser');
+      console.error(`[mcpu] Failed to open browser automatically. Open manually: ${url}`);
+    });
+
+    proc.unref();
+  }
+
+  private waitForManualAuthorizationInput(): { promise: Promise<string>; close: () => void } {
+    const rl = createInterface({
+      input: process.stdin,
+      output: process.stderr,
+    });
+
+    const close = () => {
+      rl.removeAllListeners('line');
+      rl.removeAllListeners('SIGINT');
+      rl.close();
+    };
+
+    const promise = new Promise<string>((resolve, reject) => {
+      process.stderr.write('[mcpu] Paste callback URL or code (press Enter to keep waiting for auto-callback): ');
+
+      rl.on('line', (line: string) => {
+        const input = line.trim();
+        if (!input) {
+          process.stderr.write('[mcpu] Waiting for automatic callback... ');
+          return;
+        }
+
+        try {
+          const parsed = this.parseAuthorizationInput(input);
+
+          if (this.expectedState && parsed.state && parsed.state !== this.expectedState) {
+            process.stderr.write('[mcpu] State mismatch in pasted callback URL. Try again: ');
+            return;
+          }
+
+          close();
+          resolve(parsed.code);
+        } catch {
+          process.stderr.write('[mcpu] Invalid input. Paste full callback URL or code: ');
+        }
+      });
+
+      rl.on('SIGINT', () => {
+        close();
+        reject(new Error('OAuth canceled by user'));
+      });
+    });
+
+    return { promise, close };
+  }
+
+  private parseAuthorizationInput(input: string): { code: string; state?: string } {
+    if (input.includes('://') || input.startsWith('/')) {
+      const url = input.includes('://') ? new URL(input) : new URL(input, 'http://localhost');
+      const code = url.searchParams.get('code');
+      const state = url.searchParams.get('state') || undefined;
+      if (!code) {
+        throw new Error('No code in callback URL');
+      }
+      return { code, state };
+    }
+
+    return { code: input };
+  }
 }
 
 /**
@@ -82,21 +442,35 @@ export class MCPClient {
     roots?: string[]
   ): Promise<MCPConnection> {
     let transport: Transport;
+    let oauthFlow: OAuthAuthFlow | undefined;
+    let oauthConfig: HttpConfig['oauth'] | undefined;
+    let serverUrl: string | undefined;
+    let makeHttpTransport: (() => StreamableHTTPClientTransport) | undefined;
 
     // Determine transport type based on config
     if ('url' in config) {
       const url = new URL(config.url);
+      serverUrl = url.toString();
 
       if (config.type === 'websocket' || url.protocol === 'ws:' || url.protocol === 'wss:') {
         // WebSocket transport
         transport = new WebSocketClientTransport(url);
       } else {
+        const shouldTryOAuth = isHttpConfig(config) && !hasCredentialHeaders(config.headers);
+        if (shouldTryOAuth) {
+          oauthConfig = config.oauth;
+          const persistedOAuthData = await loadOAuthData(serverName, serverUrl);
+          oauthFlow = await OAuthAuthFlow.create(serverName, oauthConfig, persistedOAuthData, logger);
+        }
+
         // HTTP/SSE transport
-        transport = new StreamableHTTPClientTransport(url, {
+        makeHttpTransport = () => new StreamableHTTPClientTransport(url, {
+          authProvider: oauthFlow,
           requestInit: 'headers' in config && config.headers ? {
             headers: config.headers,
           } : undefined,
         });
+        transport = makeHttpTransport();
       }
     } else {
       // stdio transport
@@ -160,12 +534,69 @@ export class MCPClient {
     // Connect
     try {
       await client.connect(transport);
-    } catch (error) {
-      // Log connection failure
-      if (logger) {
-        logServerError(logger, serverName, String(error), connectionId);
+
+      // If auth is clearly not in use, cleanup callback server resources.
+      // Keep flow alive when credentials exist so re-auth can happen during this session.
+      if (oauthFlow && !oauthFlow.wasStarted() && !oauthFlow.hasCredentials()) {
+        await oauthFlow.dispose();
+        oauthFlow = undefined;
       }
-      throw error;
+    } catch (error) {
+      const errorMessage = String(error);
+      if (
+        oauthFlow &&
+        transport instanceof StreamableHTTPClientTransport &&
+        errorMessage.includes('HTTP 403') &&
+        errorMessage.includes('Forbidden') &&
+        !oauthConfig?.clientId
+      ) {
+        await oauthFlow.dispose();
+        throw new Error(
+          `${errorMessage}. OAuth dynamic registration may be forbidden by this server. ` +
+          `Configure "${serverName}.oauth.clientId" (and optional clientSecret) in mcpu config, then retry "mcpu auth ${serverName}".`
+        );
+      }
+
+      if (oauthFlow && makeHttpTransport && error instanceof UnauthorizedError) {
+        try {
+          const code = await oauthFlow.waitForAuthorizationCode();
+          // A started transport can't be restarted, so retry on a fresh one.
+          const retryTransport = makeHttpTransport();
+          await retryTransport.finishAuth(code);
+          await client.connect(retryTransport);
+          transport = retryTransport;
+        } catch (oauthError) {
+          await oauthFlow.dispose();
+
+          // Log connection failure
+          if (logger) {
+            logServerError(logger, serverName, String(oauthError), connectionId);
+          }
+          const message = String(oauthError);
+          if (message.includes('Client secret is required') && !oauthConfig?.clientSecret) {
+            throw new Error(
+              `${message}. This OAuth client requires a client secret. ` +
+              `Set "${serverName}.oauth.clientSecret" (and clientId) in mcpu config and retry "mcpu auth ${serverName}".`
+            );
+          }
+          if (message.includes('HTTP 403') && message.includes('Forbidden') && !oauthConfig?.clientId) {
+            throw new Error(
+              `${message}. OAuth dynamic registration may be forbidden by this server. ` +
+              `Configure "${serverName}.oauth.clientId" (and optional clientSecret) in mcpu config.`
+            );
+          }
+          throw oauthError;
+        }
+      } else {
+        await oauthFlow?.dispose();
+
+        // Log connection failure
+        if (logger) {
+          logServerError(logger, serverName, String(error), connectionId);
+        }
+        throw error;
+      }
+
     }
 
     // Set up stderr buffering for stdio transport
@@ -179,6 +610,11 @@ export class MCPClient {
       }
     }
 
+    // Persist OAuth credentials/tokens for future sessions
+    if (oauthFlow && serverUrl && oauthFlow.hasCredentials()) {
+      await saveOAuthData(serverName, oauthFlow.getPersistedData(serverUrl));
+    }
+
     return {
       client,
       transport,
@@ -186,6 +622,7 @@ export class MCPClient {
       connectionId,
       stderrBuffer,
       logger,
+      oauthFlow,
     };
   }
 
@@ -246,6 +683,7 @@ export class MCPClient {
   async disconnect(connection: MCPConnection): Promise<void> {
     await connection.client.close();
     await connection.transport.close();
+    await connection.oauthFlow?.dispose();
   }
 
   /**

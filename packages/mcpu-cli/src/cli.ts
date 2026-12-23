@@ -147,6 +147,20 @@ const nc = new NixClap({
           process.exit(result.exitCode || 0);
         },
       },
+      auth: {
+        desc: 'Authenticate to a remote HTTP MCP server and save OAuth credentials',
+        args: '<server string>',
+        exec: async () => {
+          const result = await coreExecute({ argv: process.argv.slice(2) });
+          if (result.output) {
+            console.log(result.output);
+          }
+          if (!result.success && result.error) {
+            console.error(result.error);
+          }
+          process.exit(result.exitCode || 0);
+        },
+      },
       call: {
         desc: 'Execute a tool with the given arguments',
         args: '<server string> <tool string> [args string..]',
@@ -556,6 +570,9 @@ nc.on('post-help', () => {
   console.log();
   console.log('  # Run JavaScript with mcpuMux access');
   console.log('  $ mcpu exec --file ./script.js');
+  console.log();
+  console.log('  # Authenticate to a remote MCP server (OAuth)');
+  console.log('  $ mcpu auth figma');
   console.log();
   console.log(colors.bold('Config Sources (priority order):'));
   console.log('  1. --config flag');

@@ -30,6 +30,15 @@ const CommonConfigSchema = z.object({
   contextKeywords: ContextKeywordsSchema.optional(), // Custom keywords for auto-detection
 });
 
+// OAuth client config for HTTP MCP servers
+const OAuthClientConfigSchema = z.object({
+  clientId: z.string(),
+  clientSecret: z.string().optional(),
+  scope: z.string().optional(),
+  redirectUri: z.string().optional(),
+  tokenEndpointAuthMethod: z.enum(['client_secret_basic', 'client_secret_post', 'none']).optional(),
+});
+
 // MCP Server Configuration Schema (stdio)
 const StdioConfigSchema = CommonConfigSchema.extend({
   command: z.string(),
@@ -44,6 +53,7 @@ const HttpConfigSchema = CommonConfigSchema.extend({
   type: z.literal('http').optional(),
   url: z.string(),
   headers: z.record(z.string()).optional(),
+  oauth: OAuthClientConfigSchema.optional(),
 });
 
 // MCP Server Configuration Schema (WebSocket)
