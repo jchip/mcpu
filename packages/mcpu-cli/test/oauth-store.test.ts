@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, mkdir, writeFile, readFile, chmod, readdir } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  clearOAuthTokens, getOAuthMetadataPath, getOAuthSecretsPath, listOAuthMetadata, loadOAuthData,
+  clearOAuthTokens, getOAuthLockPath, getOAuthMetadataPath, getOAuthSecretsPath, listOAuthMetadata, loadOAuthData,
   normalizeServerUrl, oauthEntryKey, saveOAuthData,
 } from '../src/oauth-store.ts';
 
@@ -144,6 +144,16 @@ describe('oauth-store', () => {
 
     await expect(loadOAuthData('figma', URL_A)).rejects.toThrow(/chmod 600/);
     await expect(saveOAuthData('figma', { serverUrl: URL_A, tokens })).rejects.toThrow(/chmod 600/);
+    await expect(clearOAuthTokens('figma', URL_A)).rejects.toThrow(/chmod 600/);
+    await expect(stat(getOAuthLockPath())).rejects.toThrow(/ENOENT/);
+  });
+
+  it('serializes concurrent writers through oauth.lock', async () => {
+    const names = Array.from({ length: 8 }, (_, i) => `s${i}`);
+    await Promise.all(names.map(n => saveOAuthData(n, { serverUrl: URL_A, tokens })));
+    expect(Object.keys(await listOAuthMetadata()).sort()).toEqual(names.map(n => `${n}@${URL_A}`).sort());
+    expect(Object.keys((await readJson(getOAuthSecretsPath())).entries)).toHaveLength(names.length);
+    await expect(stat(getOAuthLockPath())).rejects.toThrow(/ENOENT/);
   });
 
   it('treats malformed files as empty', async () => {

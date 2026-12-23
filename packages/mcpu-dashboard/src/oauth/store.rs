@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use super::lock::Lock;
 use crate::format::{iso, now_ms};
 
 /// `new URL(u).toString()`; input that does not parse stays as given, like the CLI.
@@ -83,6 +84,11 @@ impl Store {
         self.dir.join("oauth-secrets.json")
     }
 
+    /// One lock for both files, shared with the CLI. Held only around a read-modify-write.
+    pub fn lock_path(&self) -> PathBuf {
+        self.dir.join("oauth.lock")
+    }
+
     /// The raw `servers` section. Reads no secrets.
     fn meta_section(&self) -> Result<Map<String, Value>, String> {
         section(&self.meta_path(), "servers", false)
@@ -109,6 +115,7 @@ impl Store {
         if meta.scope.is_none() {
             meta.scope = secret.token("scope").map(str::to_owned);
         }
+        let _lock = Lock::acquire(&self.lock_path())?;
         let mut entries = self.secrets_section()?;
         entries.insert(key.to_owned(), to_value(&secret)?);
         write_json(&self.secrets_path(), &json!({ "version": 1, "entries": entries }))?;
@@ -126,6 +133,7 @@ impl Store {
     /// Logout: deletes the secrets entry, sets `loggedIn` false and drops `tokensExpireAt`.
     /// A client ID whose secret was just deleted is dropped too. Returns the deleted secret.
     pub fn clear(&self, key: &str) -> Result<Option<Secret>, String> {
+        let _lock = Lock::acquire(&self.lock_path())?;
         let mut entries = self.secrets_section()?;
         let secret: Option<Secret> = entries.shift_remove(key).and_then(|v| serde_json::from_value(v).ok());
         if secret.is_some() {
@@ -344,6 +352,10 @@ mod tests {
         std::fs::set_permissions(store.secrets_path(), std::fs::Permissions::from_mode(0o644)).unwrap();
         let err = store.secret("a@https://x/").unwrap_err();
         assert!(err.contains("readable by other users") && err.contains("chmod 600"), "{err}");
+        // Failed writes still release the lock.
+        assert!(store.save("a@https://x/", Meta::default(), Secret::default()).is_err());
+        assert!(store.clear("a@https://x/").is_err());
+        assert!(!store.lock_path().exists());
         assert!(store.list().is_ok(), "status reads only oauth.json");
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -358,6 +370,67 @@ mod tests {
         assert!(store.list().unwrap().is_empty());
         std::fs::write(store.meta_path(), r#"{ "servers": [] }"#).unwrap();
         assert!(store.list().unwrap().is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    const WRITER_ENV: &str = "MCPU_STORE_WRITER";
+    const WRITES: usize = 25;
+
+    /// Child process for the test below: saves one entry over and over. No-op without its env.
+    #[test]
+    fn cross_process_writer() {
+        let Ok(spec) = std::env::var(WRITER_ENV) else { return };
+        let (dir, name) = spec.split_once('|').unwrap();
+        let store = Store::new(Path::new(dir));
+        let key = entry_key(name, "https://x.test/mcp");
+        for i in 0..WRITES {
+            let meta = Meta { server: name.into(), server_url: "https://x.test/mcp".into(), ..Default::default() };
+            store.save(&key, meta, Secret { tokens: tokens(&format!("{name}-{i}"), None), client_secret: None }).unwrap();
+        }
+    }
+
+    /// CLI (node) and dashboard writers share one store; the lock keeps every entry.
+    #[test]
+    fn cli_and_dashboard_writers_keep_each_others_entries() {
+        let cli_store = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mcpu-cli/src/oauth-store.ts");
+        if std::process::Command::new("node").arg("--version").output().is_err() {
+            eprintln!("skipped: node not found");
+            return;
+        }
+        let root = temp_dir("store-cross-process");
+        let script = format!(
+            "const s = await import({:?}); const name = process.argv[1];\n\
+             for (let i = 0; i < {WRITES}; i++) await s.saveOAuthData(name, {{ serverUrl: 'https://x.test/mcp', tokens: {{ access_token: `${{name}}-${{i}}`, token_type: 'Bearer' }} }});",
+            url::Url::from_file_path(cli_store.canonicalize().unwrap()).unwrap().as_str()
+        );
+        let exe = std::env::current_exe().unwrap();
+        let mut children = Vec::new();
+        for i in 0..4 {
+            let mut node = std::process::Command::new("node");
+            node.args(["--input-type=module", "-e", &script, &format!("cli{i}")]).env("XDG_CONFIG_HOME", &root);
+            children.push((format!("cli{i}"), node.spawn().unwrap()));
+            let mut rust = std::process::Command::new(&exe);
+            rust.args(["oauth::store::tests::cross_process_writer", "--exact", "--quiet"])
+                .env(WRITER_ENV, format!("{}|rust{i}", root.display()))
+                .stdout(std::process::Stdio::null());
+            children.push((format!("rust{i}"), rust.spawn().unwrap()));
+        }
+        for (name, mut child) in children {
+            assert!(child.wait().unwrap().success(), "writer {name} failed");
+        }
+
+        let store = Store::new(&root);
+        let list = store.list().unwrap();
+        for i in 0..4 {
+            for name in [format!("cli{i}"), format!("rust{i}")] {
+                let key = entry_key(&name, "https://x.test/mcp");
+                assert!(list.get(&key).is_some_and(|m| m.logged_in), "metadata for {key}");
+                let last = format!("{name}-{}", WRITES - 1);
+                assert_eq!(store.secret(&key).unwrap().unwrap().token("access_token"), Some(last.as_str()), "secret for {key}");
+            }
+        }
+        assert_eq!(list.len(), 8);
+        assert!(!store.lock_path().exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

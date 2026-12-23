@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { writeFileAtomic } from './utils/atomic-write.ts';
+import { withFileLock } from './utils/file-lock.ts';
 
 export type TokenEndpointAuthMethod = 'client_secret_basic' | 'client_secret_post' | 'none';
 
@@ -55,6 +56,11 @@ export function getOAuthMetadataPath(): string {
 
 export function getOAuthSecretsPath(): string {
   return join(getMcpuConfigDir(), 'oauth-secrets.json');
+}
+
+/** One lock for both files, shared with the dashboard. */
+export function getOAuthLockPath(): string {
+  return join(getMcpuConfigDir(), 'oauth.lock');
 }
 
 export function normalizeServerUrl(url: string): string {
@@ -155,6 +161,10 @@ export async function loadOAuthData(serverName: string, serverUrl: string): Prom
 
 /** Save one server's state: secrets first, then its oauth.json entry. Returns the secrets path. */
 export async function saveOAuthData(serverName: string, data: Omit<OAuthServerData, 'updatedAt'>): Promise<string> {
+  return withFileLock(getOAuthLockPath(), () => saveLocked(serverName, data));
+}
+
+async function saveLocked(serverName: string, data: Omit<OAuthServerData, 'updatedAt'>): Promise<string> {
   const key = oauthEntryKey(serverName, data.serverUrl);
   const { tokens, clientInformation: client } = data;
 
@@ -193,6 +203,10 @@ export async function saveOAuthData(serverName: string, data: Omit<OAuthServerDa
  * Returns false when there were no tokens to clear.
  */
 export async function clearOAuthTokens(serverName: string, serverUrl: string): Promise<boolean> {
+  return withFileLock(getOAuthLockPath(), () => clearLocked(serverName, serverUrl));
+}
+
+async function clearLocked(serverName: string, serverUrl: string): Promise<boolean> {
   const key = oauthEntryKey(serverName, serverUrl);
   const entries = await readSecrets();
   const secret = entries[key];

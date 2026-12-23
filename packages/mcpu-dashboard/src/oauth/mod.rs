@@ -2,6 +2,7 @@
 //! `notes/dashboard-plan.md`: RFC 9728 and RFC 8414 discovery, client selection, PKCE login
 //! through a loopback callback, refresh, and RFC 7009 revocation on logout.
 
+pub mod lock;
 pub mod store;
 
 use std::io::{Read, Write};
