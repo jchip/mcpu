@@ -125,15 +125,26 @@ class OAuthAuthFlow implements OAuthClientProvider {
   private readonly metadata: OAuthClientMetadata;
   private readonly callbackPath: string;
   readonly clientMetadataUrl?: string;
+  // Plain fields, not parameter properties: Node's type stripping can't run those.
+  private readonly serverName: string;
+  private readonly oauthConfig: HttpConfig['oauth'];
+  private readonly serverUrl: string;
+  private readonly interactive: boolean;
+  private readonly logger?: pino.Logger;
 
   private constructor(
-    private readonly serverName: string,
-    private readonly oauthConfig: HttpConfig['oauth'],
+    serverName: string,
+    oauthConfig: HttpConfig['oauth'],
     persistedData: OAuthServerData | undefined,
-    private readonly serverUrl: string,
-    private readonly interactive: boolean,
-    private readonly logger?: pino.Logger
+    serverUrl: string,
+    interactive: boolean,
+    logger?: pino.Logger
   ) {
+    this.serverName = serverName;
+    this.oauthConfig = oauthConfig;
+    this.serverUrl = serverUrl;
+    this.interactive = interactive;
+    this.logger = logger;
     this.callbackServer = createServer(this.handleCallback.bind(this));
     this.authCodePromise = new Promise<string>((resolve, reject) => {
       this.authCodeResolve = resolve;
