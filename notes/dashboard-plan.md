@@ -5,7 +5,7 @@ It lives in `packages/mcpu-dashboard` as a Cargo crate.
 
 ## Principles
 
-- The dashboard works from files only: mcpu config files, the OAuth metadata file, the OS keychain, and the activity log.
+- The dashboard works from files only: mcpu config files, the OAuth metadata and secrets files, and the activity log.
 - It never depends on the mcpu daemon. When a daemon happens to run, the dashboard notifies it after changing config or tokens. That is best effort, and failures are ignored.
 - OAuth is native Rust in the dashboard. The CLI keeps its own TypeScript implementation. Both read and write the same store (below), so a login done in one works in the other.
 - Tool listing and tool calls run the mcpu CLI (`mcpu tools|call ... --json`) in the selected config's directory.
@@ -32,15 +32,16 @@ Dashboard settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
 
 ## OAuth store (shared contract)
 
-Secrets go in the OS keychain. Non-secret state goes in a metadata file, so status can be shown without touching the keychain.
+Secrets and non-secret state live in two owner-only files, so status can be shown without reading secrets.
+The OS keychain is not used: macOS prompts once per app and again for every unsigned build, and the CLI and dashboard are separate apps.
 The old `$XDG_CONFIG_HOME/mcpu/data.json` is no longer read or written. Existing logins there need a new `mcpu auth`.
 
-### Keychain entry
+### Secrets file
 
-- Library: keyring-rs semantics. Rust uses the `keyring` crate; Node uses `@napi-rs/keyring`, which wraps keyring-rs. Both must resolve to the same backend per OS (macOS Keychain, Windows Credential Manager, Linux Secret Service).
-- Service: `mcpu`. Account: `oauth:<serverName>@<serverUrl>`, with the URL normalized by WHATWG URL parsing (`new URL(u).toString()`).
-- Value: UTF-8 JSON `{ "tokens": OAuthTokens, "clientSecret"?: string }`. `OAuthTokens` uses the OAuth wire names (`access_token`, `token_type`, `refresh_token`, `expires_in`, `scope`).
-- When no keychain backend is available, both sides fall back to `$XDG_CONFIG_HOME/mcpu/oauth-secrets.json` (0600, a map from account to value) and print a warning once.
+- `$XDG_CONFIG_HOME/mcpu/oauth-secrets.json`, mode 0600, written atomically (temp file + rename), per-entry read-modify-write.
+- Shape: `{ "version": 1, "entries": { "<serverName>@<normalizedUrl>": { "tokens": OAuthTokens, "clientSecret"?: string } } }`.
+- The URL is normalized by WHATWG URL parsing (`new URL(u).toString()`). `OAuthTokens` uses the OAuth wire names (`access_token`, `token_type`, `refresh_token`, `expires_in`, `scope`).
+- Readers refuse a file whose mode allows group or other access, with a message telling the user to `chmod 600` it.
 
 ### Metadata file
 
@@ -68,7 +69,7 @@ The old `$XDG_CONFIG_HOME/mcpu/data.json` is no longer read or written. Existing
 ```
 
 Writers update only their own entry: read the file, change one key, write it back atomically.
-`loggedIn` is true when the keychain holds tokens for that entry. Logout deletes the keychain entry, sets `loggedIn` false, and drops `tokensExpireAt`.
+`loggedIn` is true when the secrets file holds tokens for that entry. Logout deletes the secrets entry, sets `loggedIn` false, and drops `tokensExpireAt`.
 
 ### OAuth flow (both implementations)
 
