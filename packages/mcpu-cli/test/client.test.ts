@@ -386,16 +386,68 @@ describe('MCPClient', () => {
   });
 
   describe('http OAuth', () => {
-    it('passes an authProvider when no credential headers are set', async () => {
+    const config: MCPServerConfig = { type: 'http', url: 'https://mcp.example.test/mcp' };
+    const savedTokens = {
+      serverUrl: 'https://mcp.example.test/mcp',
+      tokens: { access_token: 'at', token_type: 'Bearer', refresh_token: 'rt' },
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    };
+
+    it('skips the authProvider when no tokens are saved', async () => {
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
-      const config: MCPServerConfig = { type: 'http', url: 'https://mcp.example.test/mcp' };
+
+      await client.connect('remote', config);
+
+      const options = vi.mocked(StreamableHTTPClientTransport).mock.calls[0][1];
+      expect(options?.authProvider).toBeUndefined();
+    });
+
+    it('uses saved tokens without starting an interactive login', async () => {
+      const { loadOAuthData } = await import('../src/oauth-store.ts');
+      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
 
       const connection = await client.connect('remote', config);
+
+      expect(connection.oauthFlow?.tokens()).toEqual(savedTokens.tokens);
+      expect(() => connection.oauthFlow!.redirectToAuthorization(new URL('https://auth.example.test')))
+        .toThrow('Run: mcpu auth remote');
+      await client.disconnect(connection);
+    });
+
+    it('persists tokens as soon as they are saved', async () => {
+      const { loadOAuthData, saveOAuthData } = await import('../src/oauth-store.ts');
+      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
+      const connection = await client.connect('remote', config);
+      vi.mocked(saveOAuthData).mockClear();
+
+      const refreshed = { access_token: 'at2', token_type: 'Bearer' };
+      await connection.oauthFlow!.saveTokens(refreshed);
+
+      expect(saveOAuthData).toHaveBeenCalledWith('remote', expect.objectContaining({ tokens: refreshed }));
+      await client.disconnect(connection);
+    });
+
+    it('passes an authProvider for interactive auth', async () => {
+      const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+
+      const connection = await client.connect('remote', config, undefined, undefined, undefined, {
+        interactiveAuth: true,
+      });
 
       const options = vi.mocked(StreamableHTTPClientTransport).mock.calls[0][1];
       expect(options?.authProvider).toBeDefined();
       // Unused flow is disposed after connect
       expect(connection.oauthFlow).toBeUndefined();
+    });
+
+    it('fails fast on 401 with a hint to run mcpu auth', async () => {
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      vi.mocked(Client).mockImplementationOnce(() => ({
+        connect: vi.fn().mockRejectedValue(new Error('Error POSTing to endpoint (HTTP 401): ')),
+        close: vi.fn(),
+      }) as any);
+
+      await expect(client.connect('remote', config)).rejects.toThrow('Run: mcpu auth remote');
     });
 
     it('skips the authProvider when an Authorization header is set', async () => {

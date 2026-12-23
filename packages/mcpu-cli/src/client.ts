@@ -91,6 +91,10 @@ function hasCredentialHeaders(headers?: Record<string, string>): boolean {
   return Object.keys(headers).some(key => CREDENTIAL_HEADERS.has(key.toLowerCase()));
 }
 
+function oauthLoginRequiredMessage(serverName: string): string {
+  return `OAuth login required for "${serverName}". Run: mcpu auth ${serverName}`;
+}
+
 class OAuthAuthFlow implements OAuthClientProvider {
   private callbackServer: HttpServer;
   private redirectUri: string;
@@ -109,6 +113,8 @@ class OAuthAuthFlow implements OAuthClientProvider {
     private readonly serverName: string,
     private readonly oauthConfig: HttpConfig['oauth'],
     persistedData: OAuthServerData | undefined,
+    private readonly serverUrl: string,
+    private readonly interactive: boolean,
     private readonly logger?: pino.Logger
   ) {
     this.callbackServer = createServer(this.handleCallback.bind(this));
@@ -116,6 +122,8 @@ class OAuthAuthFlow implements OAuthClientProvider {
       this.authCodeResolve = resolve;
       this.authCodeReject = reject;
     });
+    // A callback error can arrive before anyone awaits the code.
+    this.authCodePromise.catch(() => {});
     this.redirectUri = oauthConfig?.redirectUri || persistedData?.redirectUri || 'http://127.0.0.1/callback';
     this.callbackPath = new URL(this.redirectUri).pathname || '/callback';
     this.metadata = {
@@ -158,12 +166,17 @@ class OAuthAuthFlow implements OAuthClientProvider {
 
   static async create(
     serverName: string,
-    oauthConfig?: HttpConfig['oauth'],
-    persistedData?: OAuthServerData,
+    oauthConfig: HttpConfig['oauth'] | undefined,
+    persistedData: OAuthServerData | undefined,
+    serverUrl: string,
+    interactive: boolean,
     logger?: pino.Logger
   ): Promise<OAuthAuthFlow> {
-    const flow = new OAuthAuthFlow(serverName, oauthConfig, persistedData, logger);
-    await flow.startCallbackServer();
+    const flow = new OAuthAuthFlow(serverName, oauthConfig, persistedData, serverUrl, interactive, logger);
+    // Only an interactive login needs a callback listener.
+    if (interactive) {
+      await flow.startCallbackServer();
+    }
     return flow;
   }
 
@@ -192,11 +205,16 @@ class OAuthAuthFlow implements OAuthClientProvider {
     return this.savedTokens;
   }
 
-  saveTokens(tokens: OAuthTokens): void {
+  async saveTokens(tokens: OAuthTokens): Promise<void> {
     this.savedTokens = tokens;
+    // Persist right away so refreshed tokens survive the process.
+    await saveOAuthData(this.serverName, this.getPersistedData(this.serverUrl));
   }
 
   redirectToAuthorization(authorizationUrl: URL): void {
+    if (!this.interactive) {
+      throw new Error(oauthLoginRequiredMessage(this.serverName));
+    }
     this.started = true;
     const url = authorizationUrl.toString();
 
@@ -268,6 +286,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   }
 
   async dispose(): Promise<void> {
+    if (!this.callbackServer.listening) return;
     await new Promise<void>((resolve) => {
       this.callbackServer.close(() => resolve());
     });
@@ -439,8 +458,10 @@ export class MCPClient {
     config: MCPServerConfig,
     connectionId?: string,
     logger?: pino.Logger,
-    roots?: string[]
+    roots?: string[],
+    options?: { interactiveAuth?: boolean }
   ): Promise<MCPConnection> {
+    const interactiveAuth = options?.interactiveAuth ?? false;
     let transport: Transport;
     let oauthFlow: OAuthAuthFlow | undefined;
     let oauthConfig: HttpConfig['oauth'] | undefined;
@@ -460,7 +481,12 @@ export class MCPClient {
         if (shouldTryOAuth) {
           oauthConfig = config.oauth;
           const persistedOAuthData = await loadOAuthData(serverName, serverUrl);
-          oauthFlow = await OAuthAuthFlow.create(serverName, oauthConfig, persistedOAuthData, logger);
+          // Outside `mcpu auth`, use OAuth only to send and refresh saved tokens.
+          if (interactiveAuth || persistedOAuthData?.tokens) {
+            oauthFlow = await OAuthAuthFlow.create(
+              serverName, oauthConfig, persistedOAuthData, serverUrl, interactiveAuth, logger
+            );
+          }
         }
 
         // HTTP/SSE transport
@@ -557,7 +583,7 @@ export class MCPClient {
         );
       }
 
-      if (oauthFlow && makeHttpTransport && error instanceof UnauthorizedError) {
+      if (oauthFlow && interactiveAuth && makeHttpTransport && error instanceof UnauthorizedError) {
         try {
           const code = await oauthFlow.waitForAuthorizationCode();
           // A started transport can't be restarted, so retry on a fresh one.
@@ -593,6 +619,14 @@ export class MCPClient {
         // Log connection failure
         if (logger) {
           logServerError(logger, serverName, String(error), connectionId);
+        }
+        if (
+          !interactiveAuth &&
+          isHttpConfig(config) &&
+          !hasCredentialHeaders(config.headers) &&
+          errorMessage.includes('HTTP 401')
+        ) {
+          throw new Error(`${errorMessage}. ${oauthLoginRequiredMessage(serverName)}`);
         }
         throw error;
       }

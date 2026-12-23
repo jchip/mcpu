@@ -80,6 +80,11 @@ describe('executeCommand auth', () => {
     expect(mocks.disconnect).toHaveBeenCalled();
   });
 
+  it('connects with interactive auth enabled', async () => {
+    await runAuth('remote');
+    expect(mocks.connect.mock.calls[0][5]).toEqual({ interactiveAuth: true });
+  });
+
   it('reports success when tokens are saved', async () => {
     mocks.oauthStarted = true;
     mocks.loadOAuthData.mockResolvedValue({

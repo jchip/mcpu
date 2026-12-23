@@ -1815,7 +1815,9 @@ async function executeAuthCommand(
     }
 
     const client = new MCPClient();
-    const connection = await client.connect(server, config);
+    const connection = await client.connect(server, config, undefined, undefined, undefined, {
+      interactiveAuth: true,
+    });
     const oauthTriggered = connection.oauthFlow?.wasStarted() ?? false;
 
     await client.disconnect(connection);
