@@ -5,11 +5,44 @@ use serde_json::{Value, json};
 use crate::api::*;
 use crate::discovery::DaemonFile;
 use crate::format::now_ms;
+use crate::settings::Settings;
+use crate::targets::{Paths, Target, normalize};
 
 /// `legacy` plays a daemon that predates `/api/auth` and `/api/activity`.
 #[derive(Default)]
 pub struct FakeApi {
     pub legacy: bool,
+}
+
+/// A small config tree in the temp dir: a home with a user config, projects under
+/// `~/dev`, and a standalone config file. Safe to call again.
+pub fn config_tree() -> Paths {
+    let root = std::env::temp_dir().join("mcpu-dash-fixture");
+    let home = root.join("home");
+    let files = [
+        ".config/mcpu/config.json",
+        "dev/api/.config/mcpu/config.json",
+        "dev/web/.config/mcpu/config.json",
+        "dev/web/.config/mcpu/config.local.json",
+        "dev/infra/tools/.config/mcpu/config.local.json",
+        "dev/web/node_modules/pkg/.config/mcpu/config.json",
+        "dev/notes/README.md",
+        "work/mcpu-ci.json",
+    ];
+    for f in files {
+        let path = home.join(f);
+        if !path.is_file() {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&home));
+            let _ = std::fs::write(&path, "{}");
+        }
+    }
+    let home = normalize(&home);
+    Paths { config_home: home.join(".config"), home }
+}
+
+/// Fixture settings: scan `~/dev`, with a config file in the recent list.
+pub fn settings(paths: &Paths) -> Settings {
+    Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))] }
 }
 
 pub fn daemons() -> Vec<DaemonFile> {

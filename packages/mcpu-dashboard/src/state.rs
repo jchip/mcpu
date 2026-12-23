@@ -1,10 +1,11 @@
 //! App state, the messages background requests send back, and how they apply.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use rune::Waker;
+use rune::{TextEdit, Waker};
 use serde_json::Value;
 
 use crate::activity::ActivityLog;
@@ -12,6 +13,9 @@ use crate::api::*;
 use crate::discovery::DaemonFile;
 use crate::fixtures::FakeApi;
 use crate::form::Form;
+use crate::scan::{self, ScanResult};
+use crate::settings::Settings;
+use crate::targets::{ConfigEntry, Paths, Target, collect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -19,13 +23,15 @@ pub enum Tab {
     Daemons,
     Tools,
     Activity,
+    Settings,
 }
 
-pub const TABS: [(Tab, &str); 4] = [
+pub const TABS: [(Tab, &str); 5] = [
     (Tab::Servers, "Servers & auth"),
     (Tab::Daemons, "Daemons & connections"),
     (Tab::Tools, "Tool browser"),
     (Tab::Activity, "Logs & activity"),
+    (Tab::Settings, "Settings"),
 ];
 
 /// A background request's answer, tagged with the daemon port it was for.
@@ -41,6 +47,8 @@ pub enum Msg {
     Tools(u16, String, ApiResult<Vec<Tool>>),
     Executed(u16, ApiResult<Value>),
     Activity(u16, ApiResult<ActivityPage>),
+    /// A scan result and the scan's number; only the latest applies.
+    Scanned(u64, ScanResult),
 }
 
 pub struct State {
@@ -81,12 +89,30 @@ pub struct State {
 
     /// The last failed action, shown until dismissed.
     pub notice: Option<String>,
+
+    pub paths: Paths,
+    pub settings: Settings,
+    /// Where settings are saved; `None` keeps them in memory (fixtures).
+    pub settings_path: Option<PathBuf>,
+    /// The last finished scan of the scan folders.
+    pub scan: Option<ScanResult>,
+    pub scanning: bool,
+    scan_gen: u64,
+    /// The config picker's list.
+    pub configs: Vec<ConfigEntry>,
+    /// The active config.
+    pub active: Option<ConfigEntry>,
+    /// "Add by path" input and its last error.
+    pub add_edit: TextEdit,
+    pub add_error: Option<String>,
+    /// New scan folder input in settings.
+    pub scan_edit: TextEdit,
 }
 
 impl State {
-    pub fn new(api: Arc<dyn Api>) -> State {
+    pub fn new(api: Arc<dyn Api>, paths: Paths, settings: Settings, settings_path: Option<PathBuf>) -> State {
         let (tx, rx) = channel();
-        State {
+        let mut s = State {
             api,
             sync: false,
             tx,
@@ -115,14 +141,31 @@ impl State {
             filter_server: None,
             filter_kind: None,
             notice: None,
-        }
+            paths,
+            settings,
+            settings_path,
+            scan: None,
+            scanning: false,
+            scan_gen: 0,
+            configs: Vec::new(),
+            active: None,
+            add_edit: TextEdit::default(),
+            add_error: None,
+            scan_edit: TextEdit::default(),
+        };
+        s.rebuild_configs();
+        s.active = s.configs.first().cloned();
+        s
     }
 
     /// Loads everything from [`FakeApi`] synchronously, so a headless frame shows data.
     pub fn with_fixtures(legacy: bool) -> State {
-        let mut s = State::new(Arc::new(FakeApi { legacy }));
+        let paths = crate::fixtures::config_tree();
+        let settings = crate::fixtures::settings(&paths);
+        let mut s = State::new(Arc::new(FakeApi { legacy }), paths, settings, None);
         s.sync = true;
         s.refresh_daemons();
+        s.rescan();
         s
     }
 
@@ -196,7 +239,7 @@ impl State {
                     self.refresh_servers();
                 }
             }
-            Tab::Activity => {}
+            Tab::Activity | Tab::Settings => {}
         }
     }
 
@@ -363,7 +406,104 @@ impl State {
                     Err(e) => self.activity_error = Some(e),
                 }
             }
+            Msg::Scanned(generation, r) if generation == self.scan_gen => {
+                self.scan = Some(r);
+                self.scanning = false;
+                self.rebuild_configs();
+            }
             _ => {}
+        }
+    }
+
+    /// Rescans the scan folders off the UI thread.
+    pub fn rescan(&mut self) {
+        self.scanning = true;
+        self.scan_gen += 1;
+        let (generation, roots) = (self.scan_gen, self.settings.scan_folders.clone());
+        self.run(move |_| Msg::Scanned(generation, scan::scan(&roots, scan::DEPTH, scan::MAX_DIRS)));
+    }
+
+    pub fn rebuild_configs(&mut self) {
+        let scanned = self.scan.as_ref().map_or(&[][..], |r| &r.projects[..]);
+        self.configs = collect(&self.paths, scanned, &self.settings.recent);
+    }
+
+    /// Makes the picker's entry `index` the active config.
+    pub fn select_config(&mut self, index: usize) {
+        if let Some(entry) = self.configs.get(index).cloned() {
+            self.activate(entry);
+        }
+    }
+
+    fn activate(&mut self, entry: ConfigEntry) {
+        self.settings.touch_recent(&entry.target);
+        self.save_settings();
+        self.active = Some(entry);
+    }
+
+    pub fn is_active(&self, entry: &ConfigEntry) -> bool {
+        self.active.as_ref().is_some_and(|a| a.sources == entry.sources)
+    }
+
+    /// Adds the typed path as a target and makes it active.
+    pub fn add_typed_path(&mut self) {
+        let input = self.add_edit.text.trim().to_owned();
+        if input.is_empty() {
+            return;
+        }
+        let path = self.paths.expand(&input);
+        if self.add_path(&path) {
+            self.add_edit = TextEdit::default();
+        }
+    }
+
+    /// Adds a project dir or config file as a target and makes it active.
+    pub fn add_path(&mut self, path: &Path) -> bool {
+        match Target::from_path(path, &self.paths) {
+            Err(e) => {
+                self.add_error = Some(e);
+                false
+            }
+            Ok(target) => {
+                self.add_error = None;
+                let entry = ConfigEntry { sources: target.sources(&self.paths), target };
+                self.activate(entry);
+                self.rebuild_configs();
+                true
+            }
+        }
+    }
+
+    pub fn add_scan_folder(&mut self, path: PathBuf) {
+        if !self.settings.scan_folders.contains(&path) {
+            self.settings.scan_folders.push(path);
+            self.save_settings();
+            self.rescan();
+        }
+    }
+
+    pub fn add_typed_scan_folder(&mut self) {
+        let input = self.scan_edit.text.trim().to_owned();
+        if !input.is_empty() {
+            let path = self.paths.expand(&input);
+            self.add_scan_folder(path);
+            self.scan_edit = TextEdit::default();
+        }
+    }
+
+    pub fn remove_scan_folder(&mut self, index: usize) {
+        if index < self.settings.scan_folders.len() {
+            self.settings.scan_folders.remove(index);
+            self.save_settings();
+            self.rescan();
+        }
+    }
+
+    fn save_settings(&mut self) {
+        if let Some(path) = &self.settings_path
+            && let Err(e) = self.settings.save(path)
+        {
+            self.notice = Some(format!("Could not save settings: {e}"));
         }
     }
 
@@ -449,6 +589,60 @@ mod tests {
         let mut legacy = State::with_fixtures(true);
         legacy.login("linear".into(), true);
         assert!(legacy.notice.as_deref().is_some_and(|n| n.contains("not available")));
+    }
+
+    fn names(s: &State) -> Vec<String> {
+        s.configs.iter().map(|e| e.target.location(&s.paths)).collect()
+    }
+
+    #[test]
+    fn fixture_configs_list_user_scanned_and_recent_targets() {
+        let s = State::with_fixtures(false);
+        assert_eq!(names(&s), ["~/.config/mcpu/config.json", "~/dev/api", "~/dev/infra/tools", "~/dev/web", "~/work/mcpu-ci.json"]);
+        assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&Target::User));
+        assert!(!s.scanning);
+    }
+
+    #[test]
+    fn selecting_a_config_makes_it_active_and_recent() {
+        let mut s = State::with_fixtures(false);
+        s.select_config(3);
+        let web = Target::Project(s.paths.home.join("dev/web"));
+        assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&web));
+        assert_eq!(s.active.as_ref().map(|e| e.sources.len()), Some(3));
+        assert_eq!(s.settings.recent.first(), Some(&web));
+        assert!(s.is_active(&s.configs[3]) && !s.is_active(&s.configs[0]));
+    }
+
+    #[test]
+    fn adding_a_path_reports_errors_and_activates_targets() {
+        let mut s = State::with_fixtures(false);
+        s.add_edit = TextEdit::new("~/dev/notes");
+        s.add_typed_path();
+        assert!(s.add_error.as_deref().is_some_and(|e| e.contains("No .config/mcpu")));
+        assert_eq!(s.add_edit.text, "~/dev/notes", "input kept on error");
+
+        s.add_edit = TextEdit::new("~/dev/notes/README.md");
+        s.add_typed_path();
+        assert_eq!(s.add_error, None);
+        assert!(s.add_edit.text.is_empty());
+        let file = Target::File(s.paths.home.join("dev/notes/README.md"));
+        assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&file));
+        assert!(s.configs.iter().any(|e| e.target == file), "listed under files");
+    }
+
+    #[test]
+    fn scan_folder_changes_rescan_and_stale_scans_are_ignored() {
+        let mut s = State::with_fixtures(false);
+        s.remove_scan_folder(0);
+        assert_eq!(names(&s), ["~/.config/mcpu/config.json", "~/work/mcpu-ci.json"]);
+        s.scan_edit = TextEdit::new("~/dev/infra");
+        s.add_typed_scan_folder();
+        assert_eq!(names(&s), ["~/.config/mcpu/config.json", "~/dev/infra/tools", "~/work/mcpu-ci.json"]);
+
+        let gen_before = s.scan_gen;
+        s.apply(Msg::Scanned(gen_before - 1, ScanResult::default()));
+        assert_eq!(s.configs.len(), 3, "an older scan does not replace the latest");
     }
 
     #[test]

@@ -15,16 +15,6 @@ pub struct DaemonFile {
     pub start_time: String,
 }
 
-impl DaemonFile {
-    pub fn label(&self) -> String {
-        if self.ppid == 0 {
-            format!("shared · pid {} · :{}", self.pid, self.port)
-        } else {
-            format!("ppid {} · pid {} · :{}", self.ppid, self.pid, self.port)
-        }
-    }
-}
-
 /// `$XDG_DATA_HOME/mcpu`, or `~/.local/share/mcpu`.
 pub fn data_dir() -> PathBuf {
     match std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {

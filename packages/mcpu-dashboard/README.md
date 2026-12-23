@@ -32,7 +32,7 @@ $B --scene tools --theme dark --snap tools.png --settle
 $B --scene servers --tree servers.json --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `daemons`, `tools`, `tools-json`, `tools-not-connected`,
+Scenes: `servers`, `servers-revealed`, `configs-project`, `configs-add-error`, `settings`, `daemons`, `tools`, `tools-json`, `tools-not-connected`,
 `activity`, `activity-errors`, `legacy`, `legacy-activity` (`legacy` plays a daemon without the new endpoints).
 
 To snapshot a real daemon, add `--realtime` so discovery runs, and `--script` to click through:
@@ -46,7 +46,20 @@ $B --realtime --script act.json --snap live.png --at 4
 
 The dashboard reads `$XDG_DATA_HOME/mcpu/daemon.<ppid>-<pid>.json` (default `~/.local/share/mcpu`).
 It drops files whose pid is dead and talks to `http://127.0.0.1:<port>`.
-With several daemons running, the sidebar picks one. **Refresh** rescans.
+The first daemon is used. **Select** on the Daemons tab picks another.
+
+## Config picker
+
+The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one makes it the active config.
+It does not yet change where the views get their data.
+
+- A **target** is the user config, a project dir with `.config/mcpu/config.json` or `config.local.json`, or a config file.
+- Its **sources** are the files mcpu would load, highest priority first: the `--config` file, the project's `config.local.json` and `config.json`, then `$XDG_CONFIG_HOME/mcpu/config.json`.
+- Targets come from the user config, a scan of the scan folders, and the recent list. Targets with the same sources show once.
+- The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
+- **Add** takes a typed folder or file path. **Browse…** opens the native picker. Added and picked targets go to the recent list.
+- The Settings tab shows the active config's files and edits the scan folders (default `~/dev`).
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views and the endpoints they use
 
@@ -65,6 +78,7 @@ With several daemons running, the sidebar picks one. **Refresh** rescans.
 ## Layout
 
 - `src/discovery.rs`: daemon file discovery and pid checks.
+- `src/targets.rs`, `src/scan.rs`, `src/settings.rs`: config targets and their sources, the folder scan, and `dashboard.json`.
 - `src/api.rs`: response types, envelope parsing, the `Api` trait, and `HttpApi` (over `rune-http`).
 - `src/fixtures.rs`: `FakeApi` for tests and scenes.
 - `src/state.rs`: app state; requests run on background threads and land in `poll`.

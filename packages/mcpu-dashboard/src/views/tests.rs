@@ -58,3 +58,24 @@ fn disconnect_button_refreshes_connections() {
     press(&mut rt, "disconnect-1");
     assert!(rt.state.notice.is_none());
 }
+
+#[test]
+fn config_picker_groups_targets_and_activates_on_press() {
+    let mut rt = runtime(State::with_fixtures(false));
+    for key in ["config-0", "config-1", "config-3", "config-4", "add-path", "browse"] {
+        assert!(rt.find(key).is_some(), "no {key}");
+    }
+    press(&mut rt, "config-1");
+    let api = crate::targets::Target::Project(rt.state.paths.home.join("dev/api"));
+    assert_eq!(rt.state.active.as_ref().map(|e| &e.target), Some(&api));
+}
+
+#[test]
+fn settings_tab_lists_scan_folders() {
+    let mut rt = runtime(State::with_fixtures(false));
+    press(&mut rt, "tab-settings");
+    assert!(rt.find("scan-folder-0").is_some());
+    press(&mut rt, "scan-remove-0");
+    assert!(rt.state.settings.scan_folders.is_empty());
+    assert!(rt.find("scan-folder-0").is_none());
+}

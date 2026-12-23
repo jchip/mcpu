@@ -1,0 +1,97 @@
+//! Dashboard settings in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::targets::{Paths, Target};
+
+const MAX_RECENT: usize = 20;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub scan_folders: Vec<PathBuf>,
+    /// Most recent first.
+    pub recent: Vec<Target>,
+}
+
+impl Settings {
+    pub fn defaults(paths: &Paths) -> Settings {
+        Settings { scan_folders: vec![paths.home.join("dev")], recent: Vec::new() }
+    }
+
+    /// A missing file gives the defaults.
+    pub fn load(file: &Path, paths: &Paths) -> Result<Settings, String> {
+        match std::fs::read_to_string(file) {
+            Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::defaults(paths)),
+            Err(e) => Err(format!("{}: {e}", file.display())),
+        }
+    }
+
+    pub fn save(&self, file: &Path) -> Result<(), String> {
+        let fail = |e: std::io::Error| format!("{}: {e}", file.display());
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(fail)?;
+        }
+        let tmp = file.with_extension("json.tmp");
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())? + "\n";
+        std::fs::write(&tmp, text).map_err(fail)?;
+        std::fs::rename(&tmp, file).map_err(fail)
+    }
+
+    /// Moves `target` to the front of the recent list. The user target is always listed,
+    /// so it is not kept.
+    pub fn touch_recent(&mut self, target: &Target) {
+        if *target == Target::User {
+            return;
+        }
+        self.recent.retain(|t| t != target);
+        self.recent.insert(0, target.clone());
+        self.recent.truncate(MAX_RECENT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::targets::tests::temp_dir;
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let root = temp_dir("settings");
+        let paths = Paths { home: root.clone(), config_home: root.join("cfg") };
+        let file = paths.settings_file();
+        assert_eq!(Settings::load(&file, &paths), Ok(Settings::defaults(&paths)), "missing file gives defaults");
+
+        let mut s = Settings::defaults(&paths);
+        s.scan_folders.push("/work".into());
+        s.touch_recent(&Target::Project("/a".into()));
+        s.touch_recent(&Target::File("/b.json".into()));
+        s.save(&file).unwrap();
+        assert_eq!(Settings::load(&file, &paths), Ok(s));
+
+        std::fs::write(&file, "{ nope").unwrap();
+        assert!(Settings::load(&file, &paths).is_err());
+        std::fs::write(&file, r#"{ "recent": [] }"#).unwrap();
+        assert_eq!(Settings::load(&file, &paths), Ok(Settings::default()), "missing fields are empty");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn recent_is_most_recent_first_without_repeats() {
+        let mut s = Settings::default();
+        let a = Target::Project("/a".into());
+        let b = Target::File("/b.json".into());
+        s.touch_recent(&a);
+        s.touch_recent(&b);
+        s.touch_recent(&a);
+        s.touch_recent(&Target::User);
+        assert_eq!(s.recent, [a, b]);
+        for i in 0..30 {
+            s.touch_recent(&Target::Project(format!("/p{i}").into()));
+        }
+        assert_eq!(s.recent.len(), MAX_RECENT);
+    }
+}

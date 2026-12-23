@@ -1,11 +1,13 @@
-//! The window: a sidebar with tabs and the daemon picker, and the selected tab's view.
+//! The window: a sidebar with tabs and the config picker, and the selected tab's view.
 
 mod activity;
+mod configs;
 mod daemons;
 mod servers;
+mod settings;
 mod tools;
 
-use rune::{Color, Cx, El, ScrollSpec, col, el, row, text};
+use rune::{Color, Cx, El, ScrollSpec, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit};
 
 use crate::api::ApiError;
@@ -18,6 +20,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         Tab::Daemons => daemons::view(s, &k),
         Tab::Tools => tools::view(s, &k),
         Tab::Activity => activity::view(s, &k),
+        Tab::Settings => settings::view(s, &k),
     };
     let title = TABS.iter().find(|(t, _)| *t == s.tab).map_or("", |(_, name)| name);
     let mut main = col()
@@ -28,7 +31,24 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .min_h(0.0)
         .padding(20.0)
         .gap(12.0)
-        .child(text(title).font(k.ty.body_medium).color(k.c.text_base));
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .gap(12.0)
+                .child(text(title).font(k.ty.body_medium).color(k.c.text_base))
+                .child(
+                    text(match &s.active {
+                        Some(e) => format!("{} · {}", e.target.name(), e.target.location(&s.paths)),
+                        None => "No config selected".to_owned(),
+                    })
+                    .font(k.ty.small)
+                    .color(k.c.text_faint)
+                    .shrink()
+                    .truncate()
+                    .key("active"),
+                ),
+        );
     if let Some(notice) = &s.notice {
         main = main.child(
             Callout::danger()
@@ -67,44 +87,9 @@ fn sidebar(s: &State, k: &Kit) -> El {
         );
     }
 
-    let mut picker = col().key("daemons").gap(2.0).role("listbox").label("Daemon");
-    match &s.daemons {
-        None => picker = picker.child(muted(k, "Looking for daemons…")),
-        Some(list) if list.is_empty() => {
-            picker = picker.child(muted(k, "No running daemons")).child(hint(k, "Start one with `mcpu daemon`."));
-        }
-        Some(list) => {
-            for d in list {
-                let selected = s.port == Some(d.port);
-                let port = d.port;
-                picker = picker.child(
-                    col()
-                        .key(format!("daemon-{port}"))
-                        .role("option")
-                        .label(d.label())
-                        .checked(selected)
-                        .focusable(true)
-                        .w_full()
-                        .px(10.0)
-                        .py(6.0)
-                        .radius(k.radius.md)
-                        .fill(if selected { c.layer_03 } else { Color::TRANSPARENT })
-                        .hover_fill(if selected { c.layer_03 } else { c.hover })
-                        .on_press(move |s: &mut State| {
-                            if s.port != Some(port) {
-                                s.select_daemon(Some(port));
-                            }
-                        })
-                        .child(text(if d.ppid == 0 { "Shared daemon".to_owned() } else { format!("Session {}", d.ppid) }).font(k.ty.ui).color(c.text_base))
-                        .child(text(format!("pid {} · port {}", d.pid, d.port)).font(k.ty.small).color(c.text_muted)),
-                );
-            }
-        }
-    }
-
     col()
         .key("sidebar")
-        .w(230.0)
+        .w(260.0)
         .h_full()
         .padding(12.0)
         .gap(16.0)
@@ -112,17 +97,9 @@ fn sidebar(s: &State, k: &Kit) -> El {
         .border(1.0, c.border_muted)
         .child(text("mcpu").font(k.ty.body_medium).color(c.text_base).px(10.0).pt(6.0))
         .child(nav)
-        .child(el().grow(1.0))
-        .child(text("DAEMON").font(k.ty.small_medium).color(c.text_faint).px(10.0))
-        .child(picker)
-        .child(
-            Button::new("Refresh")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Small)
-                .on_press(|s: &mut State| s.refresh_daemons())
-                .build(k)
-                .key("refresh"),
-        )
+        .child(text("CONFIG").font(k.ty.small_medium).color(c.text_faint).px(10.0))
+        .child(configs::picker(s, k))
+        .child(configs::add_controls(s, k))
 }
 
 /// A scrolling column that fills the rest of the main pane.
