@@ -1,54 +1,16 @@
 # mcpu dashboard
 
 A native desktop dashboard for mcpu, written in Rust with [Rune](https://github.com/anomalyco/rune).
-It lives in `packages/mcpu-dashboard` as a Cargo crate. It is a client of the mcpu daemon REST API and never talks to MCP servers itself.
+It lives in `packages/mcpu-dashboard` as a Cargo crate.
 
-## Finding daemons
+## Principles
 
-Each daemon writes `$XDG_DATA_HOME/mcpu/daemon.<ppid>-<pid>.json` (default `~/.local/share/mcpu`).
-The file holds `{ pid, ppid, port, startTime }`; `ppid` 0 means a shared daemon.
-The dashboard lists these files, drops ones whose pid is dead, and talks to `http://127.0.0.1:<port>`.
-
-## Views
-
-1. **Servers & auth**: configured servers, type, URL or command, OAuth state. Log in and log out buttons.
-2. **Daemons & connections**: running daemons with uptime, live connections per server, disconnect.
-3. **Tool browser**: tools per server with schemas, plus a form to run a tool and show the result.
-4. **Logs & activity**: recent tool calls, errors, stderr lines, connects and disconnects.
-
-Header values and env values can hold secrets. The dashboard masks them by default.
-
-## Daemon API
-
-Existing (responses use the `successResponse` envelope in `src/daemon/server.ts`):
-
-- `GET /api/daemon`, `POST /api/daemon/_shutdown`
-- `GET /api/servers`, `GET /api/servers/:server`
-- `GET|POST /api/servers/:server/connections`, `GET|DELETE /api/servers/:server/connections/:id`
-- `GET /api/connections`, `GET|DELETE /api/connections/:id`
-- `GET /api/servers/:server/tools`, `GET /api/servers/:server/tools/:tool`
-- `POST /api/servers/:server/tools/:tool/_execute`
-
-New, added for the dashboard:
-
-- `GET /api/auth` → `[{ server, url, loggedIn, scope?, expiresAt?, updatedAt? }]` for HTTP servers. Never returns tokens.
-- `POST /api/auth/:server/_login` → runs the interactive OAuth flow on the daemon's machine. Returns the same item shape.
-- `POST /api/auth/:server/_logout` → revokes the token when the server supports it, then deletes the saved entry.
-- `GET /api/activity?after=<seq>&limit=<n>` → `{ events: [...], lastSeq }` from an in-memory ring buffer (last 1000).
-  Event: `{ seq, ts, type: "call"|"error"|"stderr"|"connect"|"disconnect", server, tool?, connectionId?, durationMs?, ok?, message? }`.
-
-CLI counterparts: `mcpu auth --list [--json]` and `mcpu auth --logout <server>`.
-
-## Polling
-
-The dashboard polls `/api/activity` with `after=lastSeq` about once a second, and the other views on focus or refresh.
-Streaming can replace polling later if it is too slow.
+- The dashboard works from files only: mcpu config files, the OAuth metadata file, the OS keychain, and the activity log.
+- It never depends on the mcpu daemon. When a daemon happens to run, the dashboard notifies it after changing config or tokens. That is best effort, and failures are ignored.
+- OAuth is native Rust in the dashboard. The CLI keeps its own TypeScript implementation. Both read and write the same store (below), so a login done in one works in the other.
+- Tool listing and tool calls run the mcpu CLI (`mcpu tools|call ... --json`) in the selected config's directory.
 
 ## Config selection
-
-The dashboard is organized around mcpu configs. Picking a config attaches to a daemon running with it, or starts one.
-
-### What a config is
 
 mcpu merges up to 4 files: `--config <file>`, `<dir>/.config/mcpu/config.local.json`, `<dir>/.config/mcpu/config.json`, and the user config `$XDG_CONFIG_HOME/mcpu/config.json`.
 A dashboard **target** is one of:
@@ -57,21 +19,72 @@ A dashboard **target** is one of:
 - `project <dir>`: a directory holding `.config/mcpu/config.json` or `config.local.json`.
 - `file <path>`: an explicit config file, passed as `--config`.
 
-A target's **sources** are the existing files from that list, in priority order, as absolute paths.
-A daemon matches a target when its reported `configSources` equals the target's sources.
+A target's **sources** are the existing files from that list, in priority order, as absolute paths. Targets with equal sources are the same.
 
-### Where targets come from
+Targets come from the user config, scanned folders (settable, default `~/dev`, depth 4, skipping `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`), and a recent list (plus add by path).
+Dashboard settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
 
-1. The user config.
-2. Running daemons: each reports `cwd`, `configFile` and `configSources`.
-3. Scanned folders: settable, default `~/dev`, depth 4, skipping `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`.
-4. Recent list: targets opened before, plus ones added by path or file picker.
+## Views
 
-Dashboard settings (scan folders, recent targets) live in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
+1. **Servers & auth**: the selected target's merged servers, read from its config files. OAuth state per HTTP server, with log in and log out. Header and env values are masked by default.
+2. **Tool browser**: tools and schemas from `mcpu tools <server> --json`, a form per tool, run through `mcpu call ... --json`.
+3. **Activity**: tails the activity log written by mcpu CLI runs.
 
-### Daemon changes
+## OAuth store (shared contract)
 
-- `daemon.<ppid>-<pid>.json` and `GET /api/daemon` gain `cwd`, `configFile` (or null) and `configSources` (absolute paths of files actually loaded, highest priority first).
-- `mcpu-daemon` can be started detached by the dashboard for a target: working dir = project dir (or `$HOME` for user), plus `--config <path>` for a file target.
-  Such a daemon outlives the dashboard, and several can run at once, one per target.
-- The dashboard finds the new daemon by polling the daemon files for one whose `configSources` match, with a timeout.
+Secrets go in the OS keychain. Non-secret state goes in a metadata file, so status can be shown without touching the keychain.
+The old `$XDG_CONFIG_HOME/mcpu/data.json` is no longer read or written. Existing logins there need a new `mcpu auth`.
+
+### Keychain entry
+
+- Library: keyring-rs semantics. Rust uses the `keyring` crate; Node uses `@napi-rs/keyring`, which wraps keyring-rs. Both must resolve to the same backend per OS (macOS Keychain, Windows Credential Manager, Linux Secret Service).
+- Service: `mcpu`. Account: `oauth:<serverName>@<serverUrl>`, with the URL normalized by WHATWG URL parsing (`new URL(u).toString()`).
+- Value: UTF-8 JSON `{ "tokens": OAuthTokens, "clientSecret"?: string }`. `OAuthTokens` uses the OAuth wire names (`access_token`, `token_type`, `refresh_token`, `expires_in`, `scope`).
+- When no keychain backend is available, both sides fall back to `$XDG_CONFIG_HOME/mcpu/oauth-secrets.json` (0600, a map from account to value) and print a warning once.
+
+### Metadata file
+
+`$XDG_CONFIG_HOME/mcpu/oauth.json`, mode 0600, written atomically (temp file + rename). Shape:
+
+```json
+{
+  "version": 1,
+  "servers": {
+    "<serverName>@<normalizedUrl>": {
+      "server": "figma",
+      "serverUrl": "https://mcp.example.com/mcp",
+      "issuer": "https://auth.example.com",
+      "clientId": "abc or https://mcpu.pages.dev/oauth/client.json",
+      "clientIdIssuedAt": 1767225600,
+      "redirectUri": "http://127.0.0.1:47613/callback",
+      "scope": "mcp:connect",
+      "tokenEndpointAuthMethod": "none",
+      "loggedIn": true,
+      "tokensExpireAt": "2026-12-24T00:00:00.000Z",
+      "updatedAt": "2026-12-23T23:00:00.000Z"
+    }
+  }
+}
+```
+
+Writers update only their own entry: read the file, change one key, write it back atomically.
+`loggedIn` is true when the keychain holds tokens for that entry. Logout deletes the keychain entry, sets `loggedIn` false, and drops `tokensExpireAt`.
+
+### OAuth flow (both implementations)
+
+- Discovery: protected resource metadata (RFC 9728) from the server, then authorization server metadata (RFC 8414, falling back to OpenID discovery).
+- Client: a configured `oauth.clientId` wins. Otherwise use the hosted client ID `https://mcpu.pages.dev/oauth/client.json` when the server sets `client_id_metadata_document_supported`. Otherwise use dynamic registration (RFC 7591), and reuse a saved registration for the same issuer.
+- Authorization code with PKCE (S256), `state`, `resource` set to the server URL, redirect `http://127.0.0.1:47613/callback` unless configured.
+- Scope: configured scope, else the server's advertised scopes, else none.
+- Refresh with the refresh token when expired. Revoke (RFC 7009) on logout when the server advertises a revocation endpoint.
+
+## Activity log
+
+Each mcpu CLI run appends events to `$XDG_STATE_HOME/mcpu/activity.jsonl` (default `~/.local/state/mcpu`).
+One JSON object per line: `{ ts, pid, cwd, type: "call"|"error"|"stderr"|"connect"|"disconnect", server, tool?, durationMs?, ok?, message? }`.
+The file rotates to `activity.1.jsonl` at 5 MB. The dashboard tails it.
+
+## Daemon notification
+
+After the dashboard changes a config file or OAuth state, it lists `$XDG_DATA_HOME/mcpu/daemon.*.json` and asks each live daemon to reload.
+Daemons then pick up new config and read tokens from the store on their next connect.
