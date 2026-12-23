@@ -472,6 +472,41 @@ describe('Formatters', () => {
       expect(result.manifestPath).toBeUndefined();
     });
 
+    it('should save response below threshold when it contains image media', async () => {
+      const pngData = Buffer.from([0x89, 0x50, 0x4E, 0x47]).toString('base64');
+      const response = {
+        content: [{ type: 'image', data: pngData, mimeType: 'image/png' }],
+      };
+      const config = { ...AUTO_SAVE_DEFAULTS, thresholdSize: 1000, dir: '.temp' };
+
+      const result = await autoSaveResponse(response, 'test', 'tool', config, testDir);
+
+      expect(result.saved).toBe(true);
+      expect(result.extractedFiles?.some(f => f.endsWith('.png'))).toBe(true);
+    });
+
+    it('should save resource text payload below threshold', async () => {
+      const response = {
+        content: [
+          {
+            type: 'resource',
+            resource: {
+              uri: 'file:///tmp/test.txt',
+              mimeType: 'text/plain',
+              text: 'small resource text',
+            },
+          },
+        ],
+      };
+      const config = { ...AUTO_SAVE_DEFAULTS, thresholdSize: 1000, dir: '.temp' };
+
+      const result = await autoSaveResponse(response, 'test', 'tool', config, testDir);
+
+      expect(result.saved).toBe(true);
+      expect(result.extractedFiles?.length).toBe(1);
+      expect(result.extractedFiles?.[0]).toMatch(/\.(txt|json)$/);
+    });
+
     it('should save text response above threshold', async () => {
       const longText = 'A'.repeat(2000);
       const response = {

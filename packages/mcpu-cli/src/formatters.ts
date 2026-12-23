@@ -652,13 +652,15 @@ export async function autoSaveResponse(
   // Format response for size check
   const formattedResponse = formatMcpResponse(response);
   const responseSize = Buffer.byteLength(formattedResponse, 'utf-8');
+  const mcpResponse = response as any;
+  const hasMedia =
+    Array.isArray(mcpResponse?.content) &&
+    mcpResponse.content.some((item: any) => item?.type === 'image' || item?.type === 'resource');
 
-  // Check if response exceeds threshold
-  if (responseSize <= config.thresholdSize) {
+  // Save large responses, or always save responses that contain media.
+  if (responseSize <= config.thresholdSize && !hasMedia) {
     return { saved: false, output: formattedResponse };
   }
-
-  const mcpResponse = response as any;
 
   // Check for standard MCP response with content array
   if (!mcpResponse?.content || !Array.isArray(mcpResponse.content)) {
@@ -677,7 +679,7 @@ export async function autoSaveResponse(
   const manifest = { ...mcpResponse, content: [] as any[] };
 
   // Track content type counts for multi-item indexing
-  const typeCounts: Record<string, number> = { text: 0, image: 0 };
+  const typeCounts: Record<string, number> = { text: 0, image: 0, resource: 0 };
 
   for (const item of mcpResponse.content) {
     if (item.type === 'text' && item.text) {
@@ -717,6 +719,39 @@ export async function autoSaveResponse(
         mimeType: item.mimeType,
         _extracted: filename
       });
+
+    } else if (item.type === 'resource') {
+      const resource = item.resource || item;
+      const index = typeCounts.resource++;
+      const suffix = typeCounts.resource > 1 ? `-${index}` : '';
+
+      if (resource.text && typeof resource.text === 'string') {
+        const isJson = isJsonContent(resource.text);
+        const ext = isJson ? 'json' : 'txt';
+        const filename = `${baseFilename}${suffix}.${ext}`;
+        const filePath = join(responseDir, filename);
+        const content = isJson ? JSON.stringify(JSON.parse(resource.text), null, 2) : resource.text;
+        await writeFile(filePath, content, 'utf-8');
+        extractedFiles.push(filePath);
+        manifest.content.push({
+          ...item,
+          _extracted: filename,
+        });
+      } else if ((resource.blob || resource.data) && typeof (resource.blob || resource.data) === 'string') {
+        const ext = getExtensionFromMimeType(resource.mimeType || 'application/octet-stream');
+        const filename = `${baseFilename}${suffix}.${ext}`;
+        const filePath = join(responseDir, filename);
+        const buffer = Buffer.from(resource.blob || resource.data, 'base64');
+        await writeFile(filePath, buffer);
+        extractedFiles.push(filePath);
+        manifest.content.push({
+          ...item,
+          _extracted: filename,
+        });
+      } else {
+        // Keep resource metadata in manifest if no inline text/blob payload
+        manifest.content.push(item);
+      }
 
     } else {
       // Resource or other types - keep as-is in manifest
