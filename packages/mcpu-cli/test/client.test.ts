@@ -52,6 +52,11 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
   StreamableHTTPClientTransport: vi.fn().mockImplementation(() => ({
     close: vi.fn().mockResolvedValue(undefined),
   })),
+  StreamableHTTPError: class extends Error {
+    constructor(public code: number | undefined, message: string) {
+      super(`Streamable HTTP error: ${message}`);
+    }
+  },
 }));
 
 // Keep OAuth persistence off disk
@@ -414,6 +419,37 @@ describe('MCPClient', () => {
       await client.disconnect(connection);
     });
 
+    it('offers the hosted client metadata URL by default', async () => {
+      const { loadOAuthData } = await import('../src/oauth-store.ts');
+      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
+
+      const connection = await client.connect('remote', config);
+
+      expect(connection.oauthFlow?.clientMetadataUrl).toBe('https://mcpu.pages.dev/oauth/client.json');
+      expect(connection.oauthFlow?.redirectUrl).toBe('http://127.0.0.1:47613/callback');
+      await client.disconnect(connection);
+    });
+
+    it('skips the hosted client metadata URL when a client ID is configured', async () => {
+      const { loadOAuthData } = await import('../src/oauth-store.ts');
+      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
+
+      const connection = await client.connect('remote', { ...config, oauth: { clientId: 'cid' } });
+
+      expect(connection.oauthFlow?.clientMetadataUrl).toBeUndefined();
+      await client.disconnect(connection);
+    });
+
+    it('skips the hosted client metadata URL for a saved custom redirect', async () => {
+      const { loadOAuthData } = await import('../src/oauth-store.ts');
+      vi.mocked(loadOAuthData).mockResolvedValueOnce({ ...savedTokens, redirectUri: 'http://127.0.0.1:51745/callback' });
+
+      const connection = await client.connect('remote', config);
+
+      expect(connection.oauthFlow?.clientMetadataUrl).toBeUndefined();
+      await client.disconnect(connection);
+    });
+
     it('persists tokens as soon as they are saved', async () => {
       const { loadOAuthData, saveOAuthData } = await import('../src/oauth-store.ts');
       vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
@@ -444,6 +480,17 @@ describe('MCPClient', () => {
       const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
       vi.mocked(Client).mockImplementationOnce(() => ({
         connect: vi.fn().mockRejectedValue(new Error('Error POSTing to endpoint (HTTP 401): ')),
+        close: vi.fn(),
+      }) as any);
+
+      await expect(client.connect('remote', config)).rejects.toThrow('Run: mcpu auth remote');
+    });
+
+    it('fails fast on a transport 401 error code', async () => {
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      const { StreamableHTTPError } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
+      vi.mocked(Client).mockImplementationOnce(() => ({
+        connect: vi.fn().mockRejectedValue(new StreamableHTTPError(401, 'Error POSTing to endpoint: invalid_token')),
         close: vi.fn(),
       }) as any);
 

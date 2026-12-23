@@ -1,6 +1,6 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js';
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
@@ -76,6 +76,9 @@ export interface MCPConnection {
 }
 
 const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
+// Hosted client ID metadata document; its redirect_uris must list DEFAULT_REDIRECT_URI.
+const MCPU_CLIENT_METADATA_URL = 'https://mcpu.pages.dev/oauth/client.json';
+const DEFAULT_REDIRECT_URI = 'http://127.0.0.1:47613/callback';
 const CREDENTIAL_HEADERS = new Set([
   'authorization',
   'proxy-authorization',
@@ -89,6 +92,15 @@ const CREDENTIAL_HEADERS = new Set([
 function hasCredentialHeaders(headers?: Record<string, string>): boolean {
   if (!headers) return false;
   return Object.keys(headers).some(key => CREDENTIAL_HEADERS.has(key.toLowerCase()));
+}
+
+// HTTP status from SDK errors: transport errors carry a code, auth errors only say "HTTP <n>".
+function httpStatusOf(error: unknown): number | undefined {
+  if (error instanceof StreamableHTTPError && typeof error.code === 'number') {
+    return error.code;
+  }
+  const match = /HTTP (\d{3})\b/.exec(String(error));
+  return match ? Number(match[1]) : undefined;
 }
 
 function oauthLoginRequiredMessage(serverName: string): string {
@@ -108,6 +120,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   private authCodePromise: Promise<string>;
   private readonly metadata: OAuthClientMetadata;
   private readonly callbackPath: string;
+  readonly clientMetadataUrl?: string;
 
   private constructor(
     private readonly serverName: string,
@@ -124,7 +137,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
     });
     // A callback error can arrive before anyone awaits the code.
     this.authCodePromise.catch(() => {});
-    this.redirectUri = oauthConfig?.redirectUri || persistedData?.redirectUri || 'http://127.0.0.1/callback';
+    this.redirectUri = oauthConfig?.redirectUri || persistedData?.redirectUri || DEFAULT_REDIRECT_URI;
     this.callbackPath = new URL(this.redirectUri).pathname || '/callback';
     this.metadata = {
       client_name: `mcpu-${serverName}`,
@@ -165,6 +178,11 @@ class OAuthAuthFlow implements OAuthClientProvider {
     }
     if (persistedData?.tokens) {
       this.savedTokens = persistedData.tokens;
+    }
+
+    // Servers that accept URL client IDs use the hosted document; others fall back to registration.
+    if (!oauthConfig?.clientId && this.redirectUri === DEFAULT_REDIRECT_URI) {
+      this.clientMetadataUrl = MCPU_CLIENT_METADATA_URL;
     }
   }
 
@@ -310,9 +328,14 @@ class OAuthAuthFlow implements OAuthClientProvider {
     const requestedPort = redirectUrl.port ? Number(redirectUrl.port) : 0;
 
     await new Promise<void>((resolve, reject) => {
-      this.callbackServer.once('error', reject);
+      const onError = (error: NodeJS.ErrnoException) => {
+        reject(error.code === 'EADDRINUSE'
+          ? new Error(`OAuth callback port ${requestedPort} is in use. Free it, or set "${this.serverName}.oauth.redirectUri" in mcpu config.`)
+          : error);
+      };
+      this.callbackServer.once('error', onError);
       this.callbackServer.listen(requestedPort, host, () => {
-        this.callbackServer.off('error', reject);
+        this.callbackServer.off('error', onError);
         resolve();
       });
     });
@@ -576,8 +599,7 @@ export class MCPClient {
       if (
         oauthFlow &&
         transport instanceof StreamableHTTPClientTransport &&
-        errorMessage.includes('HTTP 403') &&
-        errorMessage.includes('Forbidden') &&
+        httpStatusOf(error) === 403 &&
         !oauthConfig?.clientId
       ) {
         await oauthFlow.dispose();
@@ -609,7 +631,7 @@ export class MCPClient {
               `Set "${serverName}.oauth.clientSecret" (and clientId) in mcpu config and retry "mcpu auth ${serverName}".`
             );
           }
-          if (message.includes('HTTP 403') && message.includes('Forbidden') && !oauthConfig?.clientId) {
+          if (httpStatusOf(oauthError) === 403 && !oauthConfig?.clientId) {
             throw new Error(
               `${message}. OAuth dynamic registration may be forbidden by this server. ` +
               `Configure "${serverName}.oauth.clientId" (and optional clientSecret) in mcpu config.`
@@ -628,7 +650,7 @@ export class MCPClient {
           !interactiveAuth &&
           isHttpConfig(config) &&
           !hasCredentialHeaders(config.headers) &&
-          errorMessage.includes('HTTP 401')
+          httpStatusOf(error) === 401
         ) {
           throw new Error(`${errorMessage}. ${oauthLoginRequiredMessage(serverName)}`);
         }
