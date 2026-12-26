@@ -27,6 +27,33 @@ export interface CoreExecutionOptions {
   configDiscovery?: ConfigDiscovery;  // Config discovery instance
 }
 
+const GLOBAL_OPTIONS = {
+  config: {
+    desc: 'Use specific config file',
+    args: '<file string>',
+  },
+  verbose: {
+    desc: 'Show detailed logging',
+  },
+  json: {
+    desc: 'Output in JSON format',
+  },
+  yaml: {
+    desc: 'Output in YAML format',
+  },
+  raw: {
+    desc: 'Output raw/unprocessed schema data',
+  },
+  cache: {
+    desc: 'Use cache (--no-cache to skip)',
+  },
+};
+
+/** Global options whose value is the next token, as in `--config x.json`. */
+const VALUE_GLOBAL_OPTIONS = new Set(
+  Object.entries(GLOBAL_OPTIONS).filter(([, o]) => 'args' in o).map(([name]) => `--${name}`)
+);
+
 /**
  * Create NixClap CLI instance for parsing with custom output/exit handlers
  */
@@ -55,27 +82,7 @@ function createParserCLI() {
     .version(VERSION)
     .usage('$0 [options] <command>')
     .init2({
-      options: {
-        config: {
-          desc: 'Use specific config file',
-          args: '<file string>',
-        },
-        verbose: {
-          desc: 'Show detailed logging',
-        },
-        json: {
-          desc: 'Output in JSON format',
-        },
-        yaml: {
-          desc: 'Output in YAML format',
-        },
-        raw: {
-          desc: 'Output raw/unprocessed schema data',
-        },
-        cache: {
-          desc: 'Use cache (--no-cache to skip)',
-        },
-      },
+      options: GLOBAL_OPTIONS,
       subCommands: {
         servers: {
           desc: 'List all configured MCP servers',
@@ -260,11 +267,14 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
       };
     }
 
-    // Get command name from argv - first non-option argument
+    // Command name is the first non-option argument, skipping global option values
     let commandName: string | null = null;
     let commandIndex = -1;
-    for (const [i, arg] of argv.entries()) {
-      if (!arg.startsWith('-')) {
+    for (let i = 0; i < argv.length; i++) {
+      const arg = argv[i];
+      if (VALUE_GLOBAL_OPTIONS.has(arg)) {
+        i++;
+      } else if (!arg.startsWith('-')) {
         commandName = arg;
         commandIndex = i;
         break;

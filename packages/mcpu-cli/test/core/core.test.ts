@@ -222,6 +222,23 @@ describe('Core - coreExecute', () => {
   });
 
   describe('global options', () => {
+    it.each([
+      [['--config', 'x.json'], { config: 'x.json' }],
+      [['--config=x.json'], { config: 'x.json' }],
+      [['--json'], { json: true }],
+    ])('should find the call command after global options %j', async (globals, expected) => {
+      const result = await coreExecute({
+        argv: [...globals, 'call', 'srv', 'tool', '--text', 'hi'],
+      });
+
+      expect(result.success).toBe(true);
+      expect(executeCommand).toHaveBeenCalledWith(
+        'call',
+        expect.objectContaining({ server: 'srv', tool: 'tool', args: ['--text', 'hi'] }),
+        expect.objectContaining(expected)
+      );
+    });
+
     it('should parse --json flag', async () => {
       await coreExecute({
         argv: ['--json', 'servers'],
