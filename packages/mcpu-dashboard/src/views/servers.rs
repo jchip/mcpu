@@ -60,6 +60,27 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     {
         card = card.child(hint(k, format!("Could not reach the server: {e}")).key(format!("probe-error-{}", server.name)));
     }
+    if let Some((url, _)) = server.oauth_target() {
+        let stale = s.stale_logins(&server.name, url);
+        if !stale.is_empty() && s.auth_job(&server.name, url).is_none() {
+            let name = server.name.clone();
+            let msg = format!("Still logged in under a URL not in config: {}", stale.join(", "));
+            card = card.child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .items_center()
+                    .key(format!("stale-{}", server.name))
+                    .child(hint(k, msg).shrink().min_w(0.0))
+                    .child(
+                        small("Log out", ButtonVariant::Outline)
+                            .on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout))
+                            .build(k)
+                            .key(format!("logout-stale-{}", server.name)),
+                    ),
+            );
+        }
+    }
     for (title, values) in [("Headers", headers), ("Env", env)] {
         let Some(values) = values.filter(|v| !v.is_empty()) else { continue };
         let mut list = col().gap(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint));

@@ -502,6 +502,13 @@ impl State {
         self.auth.as_ref().ok()?.get(&entry_key(server, url))
     }
 
+    /// URLs a server is still logged in under that are not its configured `url`.
+    pub fn stale_logins(&self, server: &str, url: &str) -> Vec<&str> {
+        let Ok(auth) = &self.auth else { return Vec::new() };
+        let key = entry_key(server, url);
+        auth.iter().filter(|(k, m)| **k != key && m.server == server && m.logged_in).map(|(_, m)| m.server_url.as_str()).collect()
+    }
+
     pub fn auth_job(&self, server: &str, url: &str) -> Option<&AuthJob> {
         self.auth_jobs.get(&entry_key(server, url))
     }

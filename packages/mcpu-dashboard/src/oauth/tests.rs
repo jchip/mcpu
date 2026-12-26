@@ -300,6 +300,27 @@ fn login_with_dynamic_registration_saves_tokens_and_reuses_the_client() {
 }
 
 #[test]
+fn logout_clears_and_revokes_every_url_of_the_server() {
+    let mock = Mock::start(Opts::default());
+    let r = rig("oauth-logout-all");
+    let old = req(&mock, None);
+    login(&r, &old).unwrap();
+    let other = Meta { server: "other".into(), server_url: mock.url(), ..Default::default() };
+    r.oauth.store.save(&entry_key("other", &mock.url()), other, Secret::default()).unwrap();
+
+    // The config now names another URL; the login under the old one must not survive.
+    let now = LoginReq { url: format!("{}/v2/mcp", mock.base), ..old.clone() };
+    r.oauth.logout(&now).unwrap();
+    assert!(r.oauth.store.secret(&old.key()).unwrap().is_none(), "old URL's tokens cleared");
+    let list = r.oauth.store.list().unwrap();
+    assert!(!list[&old.key()].logged_in);
+    assert!(list[&entry_key("other", &mock.url())].logged_in, "other servers keep theirs");
+    let revoked: Vec<String> = mock.seen("/auth/revoke").iter().map(|s| s.form["token"].clone()).collect();
+    assert_eq!(revoked, ["refresh-1", "access-1"], "with the entry's own client");
+    std::fs::remove_dir_all(&r.root).unwrap();
+}
+
+#[test]
 fn hosted_client_id_when_the_server_supports_metadata_documents() {
     let mock = Mock::start(Opts { cimd: true, hint: true, ..Opts::default() });
     let r = rig("oauth-cimd");

@@ -417,3 +417,14 @@ fn flat_jira_json_edits_go_back_to_the_form_or_say_why_not() {
     assert!(rt.state.form.as_ref().unwrap().raw, "nested value: stays JSON");
     assert!(rt.find("json-note").is_some());
 }
+
+#[test]
+fn logins_under_urls_not_in_config_show_as_stale_with_log_out() {
+    let mut rt = Runtime::new(State::with_fixtures(), super::view, (1180.0, 2400.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    assert!(rt.find("stale-notion").is_some(), "logged in under an old URL");
+    assert!(rt.find("stale-linear").is_none() && rt.find("stale-figma").is_none());
+    assert!(rt.find("auth-notion").is_some(), "the configured URL still offers Log in");
+    press(&mut rt, "logout-stale-notion");
+    assert_eq!(rt.state.notice.as_deref(), Some("notion logout: fixture logout failed"), "logout ran for the server");
+}

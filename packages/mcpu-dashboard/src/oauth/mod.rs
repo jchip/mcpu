@@ -491,6 +491,23 @@ impl OAuth {
         })
     }
 
+    /// Revokes an entry's tokens (RFC 7009) when the server supports it. Best effort.
+    fn revoke(&self, req: &LoginReq, key: &str, meta: Option<&Meta>) {
+        let Ok(Some(secret)) = self.store.secret(key) else { return };
+        if let Some(client) = self.known_client(req, meta, Some(&secret))
+            && let Ok(as_meta) = self.as_for(req, meta)
+            && let Some(endpoint) = &as_meta.revocation_endpoint
+        {
+            let supported = if as_meta.revocation_auth_methods.is_empty() { &as_meta.token_auth_methods } else { &as_meta.revocation_auth_methods };
+            for hint in ["refresh_token", "access_token"] {
+                if let Some(token) = secret.token(hint) {
+                    let fields = vec![("token", token.to_owned()), ("token_type_hint", hint.to_owned())];
+                    let _ = post_form(&self.http, endpoint, &client, supported, fields);
+                }
+            }
+        }
+    }
+
     fn as_for(&self, req: &LoginReq, meta: Option<&Meta>) -> Result<AsMeta, String> {
         match meta.and_then(|m| m.issuer.as_deref()) {
             Some(issuer) => discover_as(&self.http, issuer),
@@ -566,24 +583,21 @@ impl Auth for OAuth {
         self.save(req, &client, next, (tokens, expire_at))
     }
 
+    /// Clears every entry with the server's name, whatever its URL, so a login saved before
+    /// a URL change is not left behind (the store contract, as in the CLI).
     fn logout(&self, req: &LoginReq) -> Result<(), String> {
-        let key = req.key();
-        let meta = self.store.list()?.remove(&key);
-        let secret = self.store.secret(&key)?;
-        if let (Some(secret), Some(client)) = (&secret, self.known_client(req, meta.as_ref(), secret.as_ref()))
-            && let Ok(as_meta) = self.as_for(req, meta.as_ref())
-            && let Some(endpoint) = &as_meta.revocation_endpoint
-        {
-            let supported = if as_meta.revocation_auth_methods.is_empty() { &as_meta.token_auth_methods } else { &as_meta.revocation_auth_methods };
-            for hint in ["refresh_token", "access_token"] {
-                if let Some(token) = secret.token(hint) {
-                    let fields = vec![("token", token.to_owned()), ("token_type_hint", hint.to_owned())];
-                    // Best effort: the local entry is cleared regardless.
-                    let _ = post_form(&self.http, endpoint, &client, supported, fields);
-                }
-            }
+        let mut list = self.store.list()?;
+        let mut entries = vec![(req.key(), req.clone(), list.remove(&req.key()))];
+        for (key, meta) in list.into_iter().filter(|(_, m)| m.server == req.server) {
+            // Revoked with the entry's own client, as the CLI does.
+            let other = LoginReq { server: req.server.clone(), url: meta.server_url.clone(), oauth: None };
+            entries.push((key, other, Some(meta)));
         }
-        self.store.clear(&key).map(drop)
+        for (key, req, meta) in entries {
+            self.revoke(&req, &key, meta.as_ref());
+            self.store.clear(&key)?;
+        }
+        Ok(())
     }
 }
 

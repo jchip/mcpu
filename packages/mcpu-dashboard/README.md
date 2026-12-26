@@ -94,7 +94,8 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - Client: configured `oauth.clientId`, else the hosted `https://mcpu.pages.dev/oauth/client.json` when the server sets `client_id_metadata_document_supported` and the redirect is the default, else a saved registration for the same issuer and redirect, else RFC 7591 registration.
 - PKCE S256, `state`, `resource` (the server URL without fragment), redirect `http://127.0.0.1:47613/callback` unless configured. The loopback listener binds before the browser opens.
 - Scope: configured, else the server's advertised scopes, else none.
-- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry.
+- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. It clears every entry with the server's name, whatever the URL, as the CLI does.
+- A login saved under a URL the config no longer uses shows on the server's card as stale, with **Log out**.
 - After login, refresh and logout, each live daemon in `$XDG_DATA_HOME/mcpu/daemon.*.json` gets `POST /api/daemon/_reload`. Failures are ignored.
 - HTTPS uses the OS TLS stack through `native-tls`. Redirects are not followed.
 

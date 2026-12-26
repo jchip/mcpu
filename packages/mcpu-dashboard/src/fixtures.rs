@@ -73,6 +73,9 @@ fn write_store(paths: &Paths) {
                 "clientId": "https://mcpu.pages.dev/oauth/client.json", "redirectUri": "http://127.0.0.1:47613/callback",
                 "scope": "read write", "tokenEndpointAuthMethod": "none", "loggedIn": true, "tokensExpireAt": soon, "updatedAt": past
             },
+            "notion@https://mcp.notion.example/old": {
+                "server": "notion", "serverUrl": "https://mcp.notion.example/old", "loggedIn": true, "tokensExpireAt": soon, "updatedAt": past
+            },
             "figma@https://mcp.figma.com/mcp": {
                 "server": "figma", "serverUrl": "https://mcp.figma.com/mcp", "issuer": "https://www.figma.com",
                 "clientId": "figma-app", "scope": "files:read", "loggedIn": true, "tokensExpireAt": past, "updatedAt": past
