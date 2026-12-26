@@ -39,7 +39,8 @@ function parseArgs(args: string[], schema?: any): Record<string, any> {
   for (const arg of args) {
     if (!arg.startsWith('--')) continue;
 
-    const match = arg.match(/^--([^=:]+)(?::([^=]+))?=(.+)$/);
+    // s flag: a value may span lines (Markdown bodies, code).
+    const match = arg.match(/^--([^=:]+)(?::([^=]+))?=(.+)$/s);
     if (!match) {
       console.error(colors.yellow(`Skipping invalid argument: ${arg}`));
       continue;

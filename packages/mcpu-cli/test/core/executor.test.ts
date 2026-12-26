@@ -183,6 +183,20 @@ describe('Core Executor - executeCallCommand', () => {
     });
   });
 
+  describe('--key=value arguments', () => {
+    it('keeps a value that spans several lines', async () => {
+      const { MCPClient } = await import('../../src/client.js');
+      const result = await executeCallCommand(
+        { server: 'testServer', tool: 'test_tool', args: ['--field1=## Title\n\n- item', '--field2=7'] },
+        { config: configPath }
+      );
+
+      expect(result.success).toBe(true);
+      const client = vi.mocked(MCPClient).mock.results.at(-1)!.value;
+      expect(client.callTool).toHaveBeenCalledWith(expect.anything(), 'test_tool', { field1: '## Title\n\n- item', field2: 7 }, undefined);
+    });
+  });
+
   describe('stdinData parsing', () => {
     it('should parse JSON stdinData correctly', async () => {
       const params = {
