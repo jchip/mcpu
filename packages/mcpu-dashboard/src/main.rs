@@ -41,13 +41,14 @@ fn setup(s: &mut State, waker: Waker) {
 }
 
 /// Applies finished jobs. About once a second, tails the activity log and re-reads
-/// `oauth.json` if it changed.
+/// `oauth.json` and the active config files if they changed.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut changed = s.drain();
     if t >= s.next_poll_at {
         s.next_poll_at = t + 1.0;
         s.poll_activity();
         changed |= s.refresh_auth_if_changed();
+        changed |= s.refresh_config_if_changed();
     }
     tx.wake_after_key(POLL_WAKE, Duration::from_secs(1));
     changed

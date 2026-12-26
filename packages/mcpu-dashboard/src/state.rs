@@ -116,6 +116,8 @@ pub struct State {
     /// `oauth.json` entries by key, or why it could not be read.
     pub auth: Result<BTreeMap<String, Meta>, String>,
     auth_mtime: Option<SystemTime>,
+    /// The mtime of each config file the active target could load; `None` when missing.
+    config_mtimes: Vec<Option<SystemTime>>,
     pub auth_jobs: BTreeMap<String, AuthJob>,
     /// Auth probes by normalized server URL, kept for the session. `None` while checking.
     pub probes: BTreeMap<String, Option<Probe>>,
@@ -173,6 +175,7 @@ impl State {
             loaded: Loaded::default(),
             auth: Ok(BTreeMap::new()),
             auth_mtime: None,
+            config_mtimes: Vec::new(),
             auth_jobs: BTreeMap::new(),
             probes: BTreeMap::new(),
             mcpu,
@@ -313,20 +316,62 @@ impl State {
     /// Makes `entry` active and loads its servers.
     fn set_active(&mut self, entry: ConfigEntry) {
         self.active = Some(entry);
+        self.drop_tool_server();
+        self.reload();
+    }
+
+    fn drop_tool_server(&mut self) {
         self.tools_gen += 1;
         self.tool_server = None;
         self.tools = None;
         self.clear_tool();
-        self.reload();
     }
 
     /// Re-reads the active target's config files and the OAuth status.
     pub fn reload(&mut self) {
-        if let Some(active) = &mut self.active {
-            active.sources = active.target.sources(&self.paths);
-            self.loaded = config::load(&active.sources);
-        }
+        self.load_config();
         self.refresh_auth();
+        self.probe_servers();
+    }
+
+    fn config_mtimes(&self) -> Vec<Option<SystemTime>> {
+        let files = self.active.as_ref().map(|a| a.target.candidates(&self.paths)).unwrap_or_default();
+        files.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect()
+    }
+
+    /// Reads the active target's config files. The selected tool server is listed again
+    /// when its entry changed, and dropped when it is gone.
+    fn load_config(&mut self) {
+        self.config_mtimes = self.config_mtimes();
+        let Some(active) = &mut self.active else { return };
+        active.sources = active.target.sources(&self.paths);
+        let loaded = config::load(&active.sources);
+        let old = std::mem::replace(&mut self.loaded, loaded);
+        if let Some(name) = self.tool_server.clone()
+            && old.server(&name) != self.loaded.server(&name)
+        {
+            if self.loaded.server(&name).is_some() {
+                self.refresh_tools(name);
+            } else {
+                self.drop_tool_server();
+            }
+        }
+    }
+
+    /// Polled: picks up edits to the active target's config files, including files
+    /// created or removed.
+    pub fn refresh_config_if_changed(&mut self) -> bool {
+        if self.config_mtimes() == self.config_mtimes {
+            return false;
+        }
+        self.reload_config();
+        true
+    }
+
+    /// Reads the config files again, then refreshes the picker and probes new URLs.
+    fn reload_config(&mut self) {
+        self.load_config();
+        self.rebuild_configs();
         self.probe_servers();
     }
 
@@ -497,6 +542,8 @@ impl State {
     }
 
     pub fn start_auth(&mut self, server: &str, action: AuthAction) {
+        // An mtime can miss a quick edit: read the config so a login never uses a stale URL.
+        self.reload_config();
         let Some(req) = self.login_req(server) else { return };
         let key = req.key();
         if self.auth_jobs.contains_key(&key) {
@@ -802,5 +849,109 @@ mod tests {
         let generation = s.tools_gen;
         s.apply(Msg::Called(generation, Err(Fail::TimedOut(45))));
         assert_eq!((s.running, s.result.clone()), (false, Some(Err(Fail::TimedOut(45)))));
+    }
+
+    // --- Config files edited on disk ---
+
+    use std::sync::Mutex;
+
+    /// Fixture OAuth that keeps the URL of each login.
+    struct LoginUrls(Arc<Mutex<Vec<String>>>);
+
+    impl Auth for LoginUrls {
+        fn login(&self, req: &LoginReq, _: &AtomicBool, _: &mut dyn FnMut(&str)) -> Result<(), String> {
+            self.0.lock().unwrap().push(req.url.clone());
+            Ok(())
+        }
+        fn refresh(&self, _: &LoginReq) -> Result<(), String> {
+            Ok(())
+        }
+        fn logout(&self, _: &LoginReq) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// Writes `text` with an mtime that differs from any earlier write.
+    fn write(path: &Path, text: &str, n: u64) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+        let t = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + n);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(t).unwrap();
+    }
+
+    fn servers(linear: &str) -> String {
+        format!(r#"{{ "linear": {{ "url": "{linear}" }}, "notion": {{ "url": "https://mcp.notion.com/mcp" }} }}"#)
+    }
+
+    /// A home of its own in the temp dir with the user config, and the URLs logins used.
+    fn edited_home(name: &str) -> (State, Arc<Mutex<Vec<String>>>) {
+        let home = std::env::temp_dir().join(format!("mcpu-dash-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let paths = Paths::for_home(home);
+        write(&paths.user_config(), &servers("https://old.example/mcp"), 1);
+        let logins = Arc::new(Mutex::new(Vec::new()));
+        let services = Services {
+            runner: Box::new(fixtures::FakeCli),
+            auth: Box::new(LoginUrls(logins.clone())),
+            prober: Box::new(fixtures::FakeProber),
+        };
+        let mut s = State::new(services, paths, Settings::default(), None);
+        s.run_inline();
+        s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
+        (s, logins)
+    }
+
+    fn linear_url(s: &State) -> Option<String> {
+        s.login_req("linear").map(|r| r.url)
+    }
+
+    #[test]
+    fn login_reads_the_config_again_first() {
+        let (mut s, logins) = edited_home("login");
+        write(&s.paths.user_config(), &servers("https://new.example/mcp"), 2);
+        s.start_auth("linear", AuthAction::Login);
+        assert_eq!(*logins.lock().unwrap(), ["https://new.example/mcp"]);
+        assert_eq!(linear_url(&s).as_deref(), Some("https://new.example/mcp"));
+    }
+
+    #[test]
+    fn edited_created_and_removed_config_files_are_picked_up() {
+        let (mut s, _) = edited_home("poll");
+        assert!(!s.refresh_config_if_changed(), "nothing changed");
+        let user = s.paths.user_config();
+        write(&user, &servers("https://new.example/mcp"), 2);
+        assert!(s.refresh_config_if_changed());
+        assert_eq!(linear_url(&s).as_deref(), Some("https://new.example/mcp"));
+        assert_eq!(s.probe("https://new.example/mcp"), Some(&Some(Probe::Login { metadata: None })), "new URL probed");
+        assert!(!s.refresh_config_if_changed());
+
+        // For the user target, `~/.config/mcpu/config.local.json` is a project file too.
+        let local = user.with_file_name("config.local.json");
+        write(&local, &servers("https://local.example/mcp"), 3);
+        assert!(s.refresh_config_if_changed());
+        assert_eq!(linear_url(&s).as_deref(), Some("https://local.example/mcp"));
+        std::fs::remove_file(&local).unwrap();
+        assert!(s.refresh_config_if_changed());
+        assert_eq!(linear_url(&s).as_deref(), Some("https://new.example/mcp"));
+    }
+
+    #[test]
+    fn a_config_edit_keeps_tools_unless_their_server_changed() {
+        let (mut s, _) = edited_home("tools");
+        s.refresh_tools("linear".into());
+        s.select_tool(0);
+        let user = s.paths.user_config();
+        write(&user, &servers("https://old.example/mcp").replace("notion.com", "notion.so"), 2);
+        assert!(s.refresh_config_if_changed());
+        assert!(s.form.is_some(), "another server changed: the tool stays");
+
+        write(&user, &servers("https://new.example/mcp"), 3);
+        assert!(s.refresh_config_if_changed());
+        assert_eq!(s.tool_server.as_deref(), Some("linear"));
+        assert!(s.form.is_none() && matches!(&s.tools, Some(Ok(t)) if !t.is_empty()), "listed again");
+
+        write(&user, r#"{ "notion": { "url": "https://mcp.notion.com/mcp" } }"#, 4);
+        assert!(s.refresh_config_if_changed());
+        assert_eq!((s.tool_server.as_deref(), s.tools.is_none()), (None, true), "server gone");
     }
 }

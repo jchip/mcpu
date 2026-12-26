@@ -54,6 +54,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - Targets come from the user config, a scan of the scan folders, and the recent list. Targets with the same sources show once.
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
 - **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans, re-reads the active config and probes its servers again.
+- The active config's files are re-read when one changes, appears or goes away (checked about once a second), and right before each login. If the selected tool server's entry changed, its tools are listed again.
 - Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs? }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views
