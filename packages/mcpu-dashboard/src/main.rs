@@ -128,6 +128,18 @@ const SCENES: &[Scene] = &[
             form.json = rune::TextEdit::new(fixtures::JIRA_PARAMS);
         }
     }),
+    ("tools-jira-missing", |s| {
+        tool_scene(s, "atlassian", 0);
+        s.execute();
+    }),
+    ("tools-json-note", |s| {
+        tool_scene(s, "filesystem", 0);
+        if let Some(form) = &mut s.form {
+            form.toggle_raw();
+            form.json = rune::TextEdit::new(r#"{ "path": "/tmp/notes.txt", "head": [1, 2] }"#);
+            form.toggle_raw();
+        }
+    }),
     ("tools-error", |s| {
         fixtures(s, Tab::Tools);
         s.refresh_tools("github".to_owned());

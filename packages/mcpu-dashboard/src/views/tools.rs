@@ -200,6 +200,9 @@ fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
         if !form.supported {
             out = out.child(hint(k, "This schema has nested values, so parameters are edited as JSON."));
         }
+        if let Some(note) = &form.note {
+            out = out.child(Callout::warning().title("Still editing as JSON").description(note.clone()).build(k).key("json-note"));
+        }
         return out.child(
             TextArea::new(&form.json)
                 .label("Parameters (JSON)")

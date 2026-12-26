@@ -33,6 +33,10 @@ pub struct Form {
     pub supported: bool,
     /// Editing the raw JSON instead of the fields.
     pub raw: bool,
+    /// Why the JSON could not go back to the form.
+    pub note: Option<String>,
+    /// Required parameter names, nested ones included.
+    required: Vec<String>,
 }
 
 fn schema_type(prop: &Value) -> Option<&str> {
@@ -126,7 +130,8 @@ impl Form {
             });
         }
         fields.sort_by_key(|f| !f.required);
-        Form { fields, json: TextEdit::new("{}"), supported, raw: !supported }
+        let required = required.into_iter().map(str::to_owned).collect();
+        Form { fields, json: TextEdit::new("{}"), supported, raw: !supported, note: None, required }
     }
 
     /// The `params` object for `_execute`, or a message naming the first bad field.
@@ -138,9 +143,24 @@ impl Form {
             } else {
                 serde_json::from_str(text).map_err(|e| format!("Invalid JSON: {e}"))?
             };
-            return match value {
-                Value::Object(_) => Ok(value),
-                _ => Err("Parameters must be a JSON object".to_owned()),
+            let Value::Object(map) = &value else {
+                return Err("Parameters must be a JSON object".to_owned());
+            };
+            // The form's rule: absent, null and blank strings are unset.
+            let missing: Vec<&str> = self
+                .required
+                .iter()
+                .filter(|name| match map.get(name.as_str()) {
+                    None | Some(Value::Null) => true,
+                    Some(Value::String(t)) => t.trim().is_empty(),
+                    Some(_) => false,
+                })
+                .map(String::as_str)
+                .collect();
+            return match missing.len() {
+                0 => Ok(value),
+                1 => Err(format!("{} is required", missing[0])),
+                _ => Err(format!("{} are required", missing.join(", "))),
             };
         }
         self.field_values(true).map(Value::Object)
@@ -167,15 +187,55 @@ impl Form {
         Ok(out)
     }
 
-    /// Switches between fields and raw JSON, carrying the current values into the JSON.
+    /// Switches between fields and raw JSON, carrying the values across. JSON the fields
+    /// cannot hold stays in JSON mode, with the reason in `note`.
     pub fn toggle_raw(&mut self) {
+        self.note = None;
         if !self.raw {
             let params = Value::Object(self.field_values(false).unwrap_or_default());
             self.json = TextEdit::new(serde_json::to_string_pretty(&params).unwrap_or_default());
             self.raw = true;
         } else if self.supported {
-            self.raw = false;
+            match self.json_to_fields() {
+                Ok(()) => self.raw = false,
+                Err(why) => self.note = Some(format!("{why}. Fix the JSON to switch back to the form.")),
+            }
         }
+    }
+
+    /// Sets every field from the JSON box; fields it leaves out become unset.
+    fn json_to_fields(&mut self) -> Result<(), String> {
+        let text = self.json.text.trim();
+        let value: Value = if text.is_empty() { Value::Object(Map::new()) } else { serde_json::from_str(text).map_err(|e| format!("Invalid JSON: {e}"))? };
+        let Value::Object(map) = value else {
+            return Err("Parameters must be a JSON object".to_owned());
+        };
+        if let Some(key) = map.keys().find(|k| !self.fields.iter().any(|f| &f.name == *k)) {
+            return Err(format!("{key} is not a form field"));
+        }
+        let mut set = Vec::new();
+        for f in &self.fields {
+            let v = map.get(&f.name).unwrap_or(&Value::Null);
+            let bad = || format!("{} has a value the form cannot show", f.name);
+            let (text, on, choice) = match (&f.kind, v) {
+                (_, Value::Null) => (String::new(), None, None),
+                (FieldKind::Text, Value::String(t)) => (t.clone(), None, None),
+                // A number field keeps typed text, so a bad number round-trips.
+                (FieldKind::Number | FieldKind::Integer, Value::String(t)) => (t.clone(), None, None),
+                (FieldKind::Number, Value::Number(n)) => (n.to_string(), None, None),
+                (FieldKind::Integer, Value::Number(n)) if n.is_i64() || n.is_u64() => (n.to_string(), None, None),
+                (FieldKind::Bool, Value::Bool(b)) => (String::new(), Some(*b), None),
+                (FieldKind::Enum(values), v) => (String::new(), None, Some(values.iter().position(|x| x == v).ok_or_else(bad)?)),
+                _ => return Err(bad()),
+            };
+            set.push((text, on, choice));
+        }
+        for (f, (text, on, choice)) in self.fields.iter_mut().zip(set) {
+            f.edit = TextEdit::new(text);
+            f.on = on;
+            f.choice = choice;
+        }
+        Ok(())
     }
 }
 
@@ -265,6 +325,59 @@ mod tests {
         form.toggle_raw();
         let v: Value = serde_json::from_str(&form.json.text).unwrap();
         assert_eq!(v, json!({ "limit": 10, "ratio": "half", "mode": "fast", "note": "line 1\nline 2" }));
+    }
+
+    #[test]
+    fn json_mode_checks_required_parameters() {
+        let mut form = Form::from_schema(&json!({
+            "properties": { "a": { "type": "object" }, "b": { "type": "string" }, "c": { "type": "integer" }, "d": { "type": "string" } },
+            "required": ["a", "b", "c"]
+        }));
+        assert!(form.raw);
+        form.json = TextEdit::new(r#"{ "b": "  ", "c": null, "d": "x" }"#);
+        assert_eq!(form.params(), Err("a, b, c are required".to_owned()));
+        form.json = TextEdit::new(r#"{ "a": {}, "b": "x" }"#);
+        assert_eq!(form.params(), Err("c is required".to_owned()));
+        form.json = TextEdit::new(r#"{ "a": {}, "b": "x", "c": 0 }"#);
+        assert_eq!(form.params().unwrap(), json!({ "a": {}, "b": "x", "c": 0 }));
+    }
+
+    #[test]
+    fn toggling_back_to_the_form_carries_json_edits() {
+        let mut form = Form::from_schema(&schema());
+        form.toggle_raw();
+        form.json = TextEdit::new(r#"{ "query": "a\nb", "ratio": 0.25, "exact": false, "mode": "full", "note": null }"#);
+        form.toggle_raw();
+        assert!(!form.raw && form.note.is_none());
+        assert_eq!(form.params().unwrap(), json!({ "query": "a\nb", "ratio": 0.25, "exact": false, "mode": "full" }), "limit removed");
+        // A bad number carried into JSON as text comes back as text.
+        form.toggle_raw();
+        form.json = TextEdit::new(r#"{ "query": "q", "limit": "ten" }"#);
+        form.toggle_raw();
+        assert_eq!(form.params(), Err("limit must be an integer".to_owned()));
+    }
+
+    #[test]
+    fn json_the_form_cannot_show_stays_json() {
+        let cases = [
+            ("{ nope", "Invalid JSON"),
+            ("[1]", "must be a JSON object"),
+            (r#"{ "query": { "x": 1 } }"#, "query"),
+            (r#"{ "query": 5 }"#, "query"),
+            (r#"{ "other": 1 }"#, "other"),
+            (r#"{ "limit": 1.5 }"#, "limit"),
+            (r#"{ "mode": "slow" }"#, "mode"),
+            (r#"{ "exact": "yes" }"#, "exact"),
+        ];
+        for (text, why) in cases {
+            let mut form = Form::from_schema(&schema());
+            form.toggle_raw();
+            form.json = TextEdit::new(text);
+            form.toggle_raw();
+            assert!(form.raw, "{text}");
+            assert_eq!(form.json.text, text);
+            assert!(form.note.as_deref().is_some_and(|n| n.contains(why)), "{text}: {:?}", form.note);
+        }
     }
 
     #[test]

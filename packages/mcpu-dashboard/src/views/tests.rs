@@ -386,3 +386,34 @@ fn flat_jira_empty_optionals_are_omitted() {
     press(&mut rt, "run");
     assert_eq!(last_call(&runs).len(), 7);
 }
+
+#[test]
+fn jira_json_without_required_parameters_does_not_run() {
+    let (mut rt, runs) = recorded_tool("atlassian", 0);
+    rt.state.form.as_mut().unwrap().json = rune::TextEdit::new(r#"{ "cloudId": "acme", "fields": [] }"#);
+    press(&mut rt, "run");
+    assert_eq!(rt.state.result, Some(Err("issueIdOrKey is required".into())));
+    assert!(rt.find("result-error").is_some());
+    assert!(runs.lock().unwrap().iter().all(|a| !a.iter().any(|x| x == "call")), "no call");
+}
+
+#[test]
+fn flat_jira_json_edits_go_back_to_the_form_or_say_why_not() {
+    let (mut rt, runs) = flat_form();
+    press(&mut rt, "toggle-json");
+    let edited = r#"{ "cloudId": "acme", "issueIdOrKey": "EXP-2", "summary": "line 1\nline 2" }"#;
+    rt.state.form.as_mut().unwrap().json = rune::TextEdit::new(edited);
+    press(&mut rt, "toggle-json");
+    assert!(!rt.state.form.as_ref().unwrap().raw);
+    press(&mut rt, "run");
+    assert_eq!(
+        last_call(&runs),
+        ["--json", "call", "atlassian", "editJiraIssue", r#"--cloudId:object="acme""#, r#"--issueIdOrKey:object="EXP-2""#, r#"--summary:object="line 1\nline 2""#]
+    );
+
+    press(&mut rt, "toggle-json");
+    rt.state.form.as_mut().unwrap().json = rune::TextEdit::new(r#"{ "summary": ["a"] }"#);
+    press(&mut rt, "toggle-json");
+    assert!(rt.state.form.as_ref().unwrap().raw, "nested value: stays JSON");
+    assert!(rt.find("json-note").is_some());
+}

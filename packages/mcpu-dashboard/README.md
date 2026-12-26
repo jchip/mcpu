@@ -33,7 +33,7 @@ $B --scene tools --theme dark --snap tools.png --settle
 ```
 
 Scenes: `servers`, `servers-revealed`, `servers-login`, `configs-project`, `configs-add-error`, `settings`,
-`tools`, `tools-json`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
+`tools`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
 
@@ -78,6 +78,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - `mcpu` comes from `PATH` unless Settings names another program.
 - Listing and calls time out after 120 s by default (Settings, `toolTimeoutSecs`) and have **Cancel**. mcpu runs in its own process group. On timeout or cancel the group gets SIGTERM, then SIGKILL after 2 s, so the stdio servers mcpu started stop too.
 - The form covers string, number, integer, boolean and enum properties. Other schemas fall back to a JSON textarea.
+- Run checks required parameters in both modes: absent, `null` and blank strings count as missing. **Use form** carries JSON edits back into the fields; JSON the fields cannot hold (invalid, unknown keys, nested values) stays in JSON mode with the reason.
 
 ### Activity
 
