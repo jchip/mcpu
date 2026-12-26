@@ -623,6 +623,7 @@ export async function executeToolsCommand(
     // Collect tools from servers
     const allTools: Array<{ server: string; tool: Tool }> = [];
     const cachedServers: string[] = [];
+    const errors: Array<{ server: string; error: string }> = [];
     const pool = options.connectionPool;
 
     for (const [serverName, config] of serversToQuery.entries()) {
@@ -666,9 +667,18 @@ export async function executeToolsCommand(
           allTools.push({ server: serverName, tool });
         }
       } catch (error) {
-        // Skip failed connections silently unless verbose
+        errors.push({ server: serverName, error: getErrorMessage(error) });
       }
     }
+
+    const errorLines = errors.map(e => `${e.server}: error: ${e.error}`).join('\n');
+    // Every requested server failed: report it as a plain error.
+    if (errors.length > 0 && errors.length === serversToQuery.size) {
+      return { success: false, error: errorLines, exitCode: 1 };
+    }
+    // Some failed: still list the rest, but exit non-zero.
+    const exitCode = errors.length > 0 ? 1 : 0;
+    const okServers = serversToQuery.size - errors.length;
 
     const ctx = getContext(options);
 
@@ -684,14 +694,15 @@ export async function executeToolsCommand(
           description: tool.description,
         })),
         total: allTools.length,
-        servers: serversToQuery.size,
+        servers: okServers,
         ...(cachedServers.length > 0 && { cachedServers }),
+        ...(errors.length > 0 && { errors }),
       }, ctx);
 
       return {
         success: true,
         output,
-        exitCode: 0,
+        exitCode,
         meta,
       };
     } else {
@@ -748,7 +759,14 @@ export async function executeToolsCommand(
         }
       }
 
-      output += `\nTotal: ${allTools.length} tools across ${serversToQuery.size} servers`;
+      if (errorLines) {
+        output += `${errorLines}\n`;
+      }
+
+      output += `\nTotal: ${allTools.length} tools across ${okServers} servers`;
+      if (errors.length > 0) {
+        output += `, ${errors.length} failed`;
+      }
       if (cachedServers.length > 0) {
         output += ` (cached: ${cachedServers.join(', ')})`;
       }
@@ -757,7 +775,7 @@ export async function executeToolsCommand(
       return {
         success: true,
         output,
-        exitCode: 0,
+        exitCode,
         meta,
       };
     }

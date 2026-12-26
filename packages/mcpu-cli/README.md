@@ -479,6 +479,8 @@ mcpu tools --names                # Names only (no descriptions)
 
 - `--names` - Show only tool names, no descriptions
 
+A server that fails to connect or list tools is reported as `<server>: error: <message>` (an `errors` array in `--json`). The other servers are still listed, and the exit code is 1.
+
 ### `mcpu info <server> <tools...>`
 
 Shows tool details. Use `--raw` for complete schema.
