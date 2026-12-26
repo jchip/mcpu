@@ -40,8 +40,8 @@ fn setup(s: &mut State, waker: Waker) {
     s.waker = Some(waker);
 }
 
-/// Applies finished jobs. About once a second, tails the activity log and re-reads
-/// `oauth.json` and the active config files if they changed.
+/// Applies finished jobs. About once a second, tails the activity log, re-reads
+/// `oauth.json` and the active config files if they changed, and refreshes logins due.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut changed = s.drain();
     if t >= s.next_poll_at {
@@ -49,6 +49,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         s.poll_activity();
         changed |= s.refresh_auth_if_changed();
         changed |= s.refresh_config_if_changed();
+        s.auto_refresh(format::now_ms());
     }
     tx.wake_after_key(POLL_WAKE, Duration::from_secs(1));
     changed
@@ -84,7 +85,13 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Servers);
         let key = oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
         let url = Some("https://www.figma.com/oauth?client_id=figma-app&response_type=code&code_challenge_method=S256".to_owned());
-        s.auth_jobs.insert(key, AuthJob { action: AuthAction::Login, cancel: Arc::new(AtomicBool::new(false)), url });
+        s.auth_jobs.insert(key, AuthJob { action: AuthAction::Login, cancel: Arc::new(AtomicBool::new(false)), url, auto: None });
+    }),
+    ("servers-auto-refresh", |s| {
+        fixtures(s, Tab::Servers);
+        let key = oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
+        s.refresh_retry.insert(key.clone(), (0, "invalid_grant: refresh token expired".to_owned()));
+        s.settings.auto_refresh_servers.insert(key, false);
     }),
     ("tools", |s| {
         tool_scene(s, "filesystem", 0);

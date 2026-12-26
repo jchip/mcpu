@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::config::OAuthConfig;
-use crate::format::{iso, now_ms};
+use crate::format::{iso, now_ms, parse_iso};
 use crate::net::{Http, Resp};
 use store::{Meta, Secret, Store, entry_key, normalize_url};
 
@@ -45,6 +45,11 @@ pub trait Auth: Send + Sync {
     /// Interactive login. `on_url` gets the authorization URL once the browser is opened.
     fn login(&self, req: &LoginReq, cancel: &AtomicBool, on_url: &mut dyn FnMut(&str)) -> Result<(), String>;
     fn refresh(&self, req: &LoginReq) -> Result<(), String>;
+    /// Automatic refresh: refreshes only if the saved login, read again under the store
+    /// lock, is still logged in and expires by `due_by_ms`.
+    fn refresh_if_due(&self, req: &LoginReq, _due_by_ms: u64) -> Result<(), String> {
+        self.refresh(req)
+    }
     /// Revokes when the server supports it, then always clears the saved tokens.
     fn logout(&self, req: &LoginReq) -> Result<(), String>;
 }
@@ -491,6 +496,25 @@ impl OAuth {
         })
     }
 
+    /// Exchanges the entry's refresh token for new tokens and saves them.
+    fn refresh_entry(&self, req: &LoginReq, meta: Option<Meta>, secret: Option<Secret>) -> Result<(), String> {
+        let refresh_token = secret.as_ref().and_then(|s| s.token("refresh_token")).ok_or("No refresh token saved. Log in again.")?.to_owned();
+        let client = self.known_client(req, meta.as_ref(), secret.as_ref()).ok_or("No saved client. Log in again.")?;
+        let as_meta = self.as_for(req, meta.as_ref())?;
+        let fields = vec![("grant_type", "refresh_token".to_owned()), ("refresh_token", refresh_token.clone()), ("resource", resource(&req.url))];
+        let resp = post_form(&self.http, &as_meta.token_endpoint, &client, &as_meta.token_auth_methods, fields)?;
+        let (mut tokens, expire_at) = tokens_from(&resp)?;
+        // Servers may omit the refresh token when it does not rotate.
+        tokens.entry("refresh_token").or_insert(refresh_token.into());
+        let next = Meta {
+            issuer: meta.as_ref().and_then(|m| m.issuer.clone()).or(Some(as_meta.issuer)),
+            redirect_uri: meta.as_ref().and_then(|m| m.redirect_uri.clone()).or_else(|| Some(self.default_redirect.clone())),
+            scope: meta.and_then(|m| m.scope),
+            ..Meta::default()
+        };
+        self.save(req, &client, next, (tokens, expire_at))
+    }
+
     /// Revokes an entry's tokens (RFC 7009) when the server supports it. Best effort.
     fn revoke(&self, req: &LoginReq, key: &str, meta: Option<&Meta>) {
         let Ok(Some(secret)) = self.store.secret(key) else { return };
@@ -563,24 +587,19 @@ impl Auth for OAuth {
     }
 
     fn refresh(&self, req: &LoginReq) -> Result<(), String> {
-        let key = req.key();
-        let meta = self.store.list()?.remove(&key);
-        let secret = self.store.secret(&key)?;
-        let refresh_token = secret.as_ref().and_then(|s| s.token("refresh_token")).ok_or("No refresh token saved. Log in again.")?.to_owned();
-        let client = self.known_client(req, meta.as_ref(), secret.as_ref()).ok_or("No saved client. Log in again.")?;
-        let as_meta = self.as_for(req, meta.as_ref())?;
-        let fields = vec![("grant_type", "refresh_token".to_owned()), ("refresh_token", refresh_token.clone()), ("resource", resource(&req.url))];
-        let resp = post_form(&self.http, &as_meta.token_endpoint, &client, &as_meta.token_auth_methods, fields)?;
-        let (mut tokens, expire_at) = tokens_from(&resp)?;
-        // Servers may omit the refresh token when it does not rotate.
-        tokens.entry("refresh_token").or_insert(refresh_token.into());
-        let next = Meta {
-            issuer: meta.as_ref().and_then(|m| m.issuer.clone()).or(Some(as_meta.issuer)),
-            redirect_uri: meta.as_ref().and_then(|m| m.redirect_uri.clone()).or_else(|| Some(self.default_redirect.clone())),
-            scope: meta.and_then(|m| m.scope),
-            ..Meta::default()
-        };
-        self.save(req, &client, next, (tokens, expire_at))
+        let (meta, secret) = self.store.entry(&req.key())?;
+        self.refresh_entry(req, meta, secret)
+    }
+
+    /// Reads the entry fresh: the CLI may have refreshed and rotated the refresh token.
+    fn refresh_if_due(&self, req: &LoginReq, due_by_ms: u64) -> Result<(), String> {
+        let (meta, secret) = self.store.entry(&req.key())?;
+        let expires = meta.as_ref().filter(|m| m.logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
+        match expires {
+            Some(t) if t <= due_by_ms => self.refresh_entry(req, meta, secret),
+            // Logged out, or refreshed by someone else.
+            _ => Ok(()),
+        }
     }
 
     /// Clears every entry with the server's name, whatever its URL, so a login saved before

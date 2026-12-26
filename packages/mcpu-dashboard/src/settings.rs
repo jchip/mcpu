@@ -1,5 +1,6 @@
 //! Dashboard settings in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,12 @@ pub struct Settings {
     /// Seconds a tool listing or call may take; unset means [`DEFAULT_TIMEOUT_SECS`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_timeout_secs: Option<u64>,
+    /// Refresh logins before they expire; unset means on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_refresh: Option<bool>,
+    /// Per-login choices by store key (`<server>@<normalizedUrl>`); they override `auto_refresh`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub auto_refresh_servers: BTreeMap<String, bool>,
 }
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
@@ -27,6 +34,16 @@ pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
 impl Settings {
     pub fn defaults(paths: &Paths) -> Settings {
         Settings { scan_folders: vec![paths.home.join("dev")], ..Settings::default() }
+    }
+
+    /// The global auto-refresh default.
+    pub fn auto_refresh(&self) -> bool {
+        self.auto_refresh.unwrap_or(true)
+    }
+
+    /// Whether the login under store key `key` refreshes automatically.
+    pub fn auto_refresh_for(&self, key: &str) -> bool {
+        self.auto_refresh_servers.get(key).copied().unwrap_or_else(|| self.auto_refresh())
     }
 
     pub fn tool_timeout(&self) -> u64 {
@@ -82,7 +99,11 @@ mod tests {
         s.touch_recent(&Target::Project("/a".into()));
         s.touch_recent(&Target::File("/b.json".into()));
         s.tool_timeout_secs = Some(30);
+        s.auto_refresh = Some(false);
+        s.auto_refresh_servers.insert("linear@https://mcp.linear.app/mcp".into(), true);
         s.save(&file).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains(r#""autoRefresh": false"#) && text.contains(r#""autoRefreshServers""#), "{text}");
         assert!(std::fs::read_to_string(&file).unwrap().contains(r#""toolTimeoutSecs": 30"#));
         assert_eq!(Settings::load(&file, &paths), Ok(s));
 

@@ -33,7 +33,7 @@ $B --scene tools --theme dark --snap tools.png --settle
 ```
 
 Scenes: `servers`, `servers-revealed`, `servers-login`, `configs-project`, `configs-add-error`, `settings`,
-`tools`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
+`servers-auto-refresh`, `tools`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
 
@@ -55,7 +55,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
 - **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans, re-reads the active config and probes its servers again.
 - The active config's files are re-read when one changes, appears or goes away (checked about once a second), and right before each login. If the selected tool server's entry changed, its tools are listed again.
-- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs? }`. A file that fails to parse is left alone and nothing is saved.
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs?, autoRefresh?, autoRefreshServers? }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views
 
@@ -96,6 +96,8 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - Scope: configured, else the server's advertised scopes, else none.
 - **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. It clears every entry with the server's name, whatever the URL, as the CLI does.
 - A login saved under a URL the config no longer uses shows on the server's card as stale, with **Log out**.
+- **Refresh logins automatically** (Settings, `autoRefresh`, on by default) refreshes a login within 5 minutes of expiry, or once expired, while the dashboard runs. Each logged-in server card has its own switch, saved by store key in `autoRefreshServers`; it overrides the default.
+- An automatic refresh reads the entry again under the store lock first, so a refresh the CLI already did (with a rotated refresh token) is not repeated. One refresh runs per login at a time, at most one a minute. After a failure it waits 5 minutes and shows the error on the card instead of a notice.
 - After login, refresh and logout, each live daemon in `$XDG_DATA_HOME/mcpu/daemon.*.json` gets `POST /api/daemon/_reload`. Failures are ignored.
 - HTTPS uses the OS TLS stack through `native-tls`. Redirects are not followed.
 

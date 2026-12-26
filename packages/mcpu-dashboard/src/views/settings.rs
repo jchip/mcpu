@@ -1,7 +1,7 @@
 //! Settings: the active config's files, the mcpu program, and the folders scanned for projects.
 
 use rune::{El, FileDialogOptions, Tx, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Switch, TextInput};
 
 use super::{card, hint, mono, muted, scroll_body};
 use crate::scan;
@@ -9,7 +9,7 @@ use crate::settings::DEFAULT_TIMEOUT_SECS;
 use crate::state::State;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(timeout(s, k)).child(scan_folders(s, k)).child(hint(
+    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(timeout(s, k)).child(auto_refresh(s, k)).child(scan_folders(s, k)).child(hint(
         k,
         match &s.settings_path {
             Some(p) => format!("Settings are saved in {}.", s.paths.tilde(p)),
@@ -80,6 +80,19 @@ fn timeout(s: &State, k: &Kit) -> El {
         .child(hint(k, format!("Tool listing and calls stop after this long. mcpu and the servers it started are stopped too. Leave empty for {DEFAULT_TIMEOUT_SECS} s.")))
         .child(row().w_full().gap(8.0).items_center().child(input).child(save))
         .child(status.key("timeout-status"))
+}
+
+fn auto_refresh(s: &State, k: &Kit) -> El {
+    let switch = Switch::new(s.settings.auto_refresh())
+        .standard()
+        .label("Refresh logins automatically")
+        .on_toggle(|s: &mut State| s.set_auto_refresh_default(!s.settings.auto_refresh()))
+        .build(k)
+        .key("auto-refresh-default");
+    card(k)
+        .key("auto-refresh")
+        .child(switch)
+        .child(hint(k, "Refreshes a login within 5 minutes of expiry while the dashboard runs. A server's own switch on the Servers view overrides this."))
 }
 
 fn scan_folders(s: &State, k: &Kit) -> El {

@@ -45,7 +45,7 @@ fn login_shows_waiting_state_and_cancel() {
     let mut s = State::with_fixtures();
     let key = crate::oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    s.auth_jobs.insert(key, crate::state::AuthJob { action: crate::state::AuthAction::Login, cancel: cancel.clone(), url: Some("https://auth/x".into()) });
+    s.auth_jobs.insert(key, crate::state::AuthJob { action: crate::state::AuthAction::Login, cancel: cancel.clone(), url: Some("https://auth/x".into()), auto: None });
     let mut rt = runtime(s);
     assert!(rt.find("auth-url-figma").is_some());
     press(&mut rt, "cancel-figma");
@@ -427,4 +427,22 @@ fn logins_under_urls_not_in_config_show_as_stale_with_log_out() {
     assert!(rt.find("auth-notion").is_some(), "the configured URL still offers Log in");
     press(&mut rt, "logout-stale-notion");
     assert_eq!(rt.state.notice.as_deref(), Some("notion logout: fixture logout failed"), "logout ran for the server");
+}
+
+#[test]
+fn auto_refresh_switches_per_login_and_in_settings() {
+    let linear = crate::oauth::store::entry_key("linear", "https://mcp.linear.app/mcp");
+    let mut s = State::with_fixtures();
+    s.refresh_retry.insert(linear.clone(), (0, "invalid_grant".into()));
+    let mut rt = Runtime::new(s, super::view, (1180.0, 2400.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    assert!(rt.find("auto-refresh-linear").is_some() && rt.find("auto-refresh-figma").is_some(), "logged in");
+    assert!(rt.find("auto-refresh-notion").is_none(), "not logged in under the configured URL");
+    assert!(rt.find("auto-refresh-error-linear").is_some());
+    press(&mut rt, "auto-refresh-linear");
+    assert!(!rt.state.settings.auto_refresh_for(&linear));
+    assert!(rt.state.settings.auto_refresh(), "the default stays on");
+    press(&mut rt, "tab-settings");
+    press(&mut rt, "auto-refresh-default");
+    assert!(!rt.state.settings.auto_refresh());
 }

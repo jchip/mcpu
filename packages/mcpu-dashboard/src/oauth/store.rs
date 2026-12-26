@@ -107,6 +107,13 @@ impl Store {
         Ok(self.secrets_section()?.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()))
     }
 
+    /// One entry's metadata and secret, read under the lock so a writer's update is seen whole.
+    pub fn entry(&self, key: &str) -> Result<(Option<Meta>, Option<Secret>), String> {
+        let _lock = Lock::acquire(&self.lock_path())?;
+        let meta = self.meta_section()?.get(key).and_then(|v| serde_json::from_value(v.clone()).ok());
+        Ok((meta, self.secret(key)?))
+    }
+
     /// Saves tokens and client state for one entry: secrets first, then metadata.
     /// `meta.issuer` falls back to the previous entry's, so it is never lost.
     pub fn save(&self, key: &str, mut meta: Meta, mut secret: Secret) -> Result<(), String> {

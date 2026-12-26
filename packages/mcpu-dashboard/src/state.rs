@@ -14,6 +14,7 @@ use crate::activity::{self, ActivityEvent, ActivityLog, Cursor};
 use crate::cli::{self, Cli, Fail, Limit, Runner, Tool};
 use crate::config::{self, Loaded};
 use crate::form::Form;
+use crate::format::parse_iso;
 use crate::oauth::store::{Meta, Store, entry_key, normalize_url};
 use crate::oauth::{Auth, LoginReq};
 use crate::probe::{Probe, Prober};
@@ -28,6 +29,13 @@ pub enum Tab {
     Activity,
     Settings,
 }
+
+/// Logins this close to expiry are refreshed automatically.
+pub const REFRESH_AHEAD_MS: u64 = 5 * 60_000;
+/// How long to wait after a failed automatic refresh.
+pub const REFRESH_RETRY_MS: u64 = 5 * 60_000;
+/// The least time between two automatic refreshes of one login.
+pub const REFRESH_GAP_MS: u64 = 60_000;
 
 pub const TABS: [(Tab, &str); 4] = [(Tab::Servers, "Servers & auth"), (Tab::Tools, "Tool browser"), (Tab::Activity, "Activity"), (Tab::Settings, "Settings")];
 
@@ -51,6 +59,8 @@ pub struct AuthJob {
     pub cancel: Arc<AtomicBool>,
     /// The authorization URL, once the browser was opened.
     pub url: Option<String>,
+    /// For an automatic refresh, the poll time (ms) it started at.
+    pub auto: Option<u64>,
 }
 
 /// A background job's answer.
@@ -119,6 +129,10 @@ pub struct State {
     /// The mtime of each config file the active target could load; `None` when missing.
     config_mtimes: Vec<Option<SystemTime>>,
     pub auth_jobs: BTreeMap<String, AuthJob>,
+    /// Failed automatic refreshes by store key: when to retry (ms) and why.
+    pub(crate) refresh_retry: BTreeMap<String, (u64, String)>,
+    /// When each login's last automatic refresh started, in ms.
+    refresh_started: BTreeMap<String, u64>,
     /// Auth probes by normalized server URL, kept for the session. `None` while checking.
     pub probes: BTreeMap<String, Option<Probe>>,
 
@@ -177,6 +191,8 @@ impl State {
             auth_mtime: None,
             config_mtimes: Vec::new(),
             auth_jobs: BTreeMap::new(),
+            refresh_retry: BTreeMap::new(),
+            refresh_started: BTreeMap::new(),
             probes: BTreeMap::new(),
             mcpu,
             mcpu_edit,
@@ -255,14 +271,23 @@ impl State {
                 }
             }
             Msg::AuthDone(key, server, action, r) => {
-                self.auth_jobs.remove(&key);
-                if let Err(e) = r {
-                    let what = match action {
-                        AuthAction::Login => "login",
-                        AuthAction::Refresh => "refresh",
-                        AuthAction::Logout => "logout",
-                    };
-                    self.notice = Some(format!("{server} {what}: {e}"));
+                let auto = self.auth_jobs.remove(&key).and_then(|j| j.auto);
+                match (r, auto) {
+                    (Ok(()), _) => {
+                        self.refresh_retry.remove(&key);
+                    }
+                    // A failed automatic refresh shows on the server's card, not as a notice.
+                    (Err(e), Some(started)) => {
+                        self.refresh_retry.insert(key, (started + REFRESH_RETRY_MS, e));
+                    }
+                    (Err(e), None) => {
+                        let what = match action {
+                            AuthAction::Login => "login",
+                            AuthAction::Refresh => "refresh",
+                            AuthAction::Logout => "logout",
+                        };
+                        self.notice = Some(format!("{server} {what}: {e}"));
+                    }
                 }
                 self.refresh_auth();
                 self.notify_daemons();
@@ -491,6 +516,50 @@ impl State {
         true
     }
 
+    /// Polled with the time in ms: refreshes logins of configured servers that expire within
+    /// [`REFRESH_AHEAD_MS`], one job per login, backing off after a failure.
+    pub fn auto_refresh(&mut self, now: u64) {
+        let due: Vec<String> = self
+            .loaded
+            .servers
+            .iter()
+            .filter_map(|sv| {
+                let (url, _) = sv.oauth_target()?;
+                let key = entry_key(&sv.name, url);
+                let meta = self.auth_meta(&sv.name, url).filter(|m| m.logged_in)?;
+                let expires = parse_iso(meta.tokens_expire_at.as_deref()?)?;
+                // Back off after a failure; at most one try a minute for short-lived tokens.
+                let waiting = self.refresh_retry.get(&key).is_some_and(|(at, _)| now < *at)
+                    || self.refresh_started.get(&key).is_some_and(|at| now < at + REFRESH_GAP_MS);
+                let due = expires <= now + REFRESH_AHEAD_MS && self.settings.auto_refresh_for(&key);
+                (due && !waiting && !self.auth_jobs.contains_key(&key)).then(|| sv.name.clone())
+            })
+            .collect();
+        for name in due {
+            if let Some(req) = self.login_req(&name) {
+                self.refresh_started.insert(req.key(), now);
+            }
+            self.start_job(&name, AuthAction::Refresh, Some(now));
+        }
+    }
+
+    /// Why the last automatic refresh of a login failed, until one succeeds.
+    pub fn refresh_failed(&self, key: &str) -> Option<&str> {
+        self.refresh_retry.get(key).map(|(_, e)| e.as_str())
+    }
+
+    /// Sets the auto-refresh default for logins without their own choice, and saves it.
+    pub fn set_auto_refresh_default(&mut self, on: bool) {
+        self.settings.auto_refresh = Some(on);
+        self.save_settings();
+    }
+
+    /// Turns automatic refresh on or off for the login under store key `key`, and saves it.
+    pub fn set_auto_refresh(&mut self, key: &str, on: bool) {
+        self.settings.auto_refresh_servers.insert(key.to_owned(), on);
+        self.save_settings();
+    }
+
     /// The store key and login request for a server that can log in.
     pub fn login_req(&self, server: &str) -> Option<LoginReq> {
         let (url, oauth) = self.loaded.server(server)?.oauth_target()?;
@@ -549,6 +618,11 @@ impl State {
     }
 
     pub fn start_auth(&mut self, server: &str, action: AuthAction) {
+        self.start_job(server, action, None);
+    }
+
+    /// `auto` is the poll time of an automatic refresh.
+    fn start_job(&mut self, server: &str, action: AuthAction, auto: Option<u64>) {
         // An mtime can miss a quick edit: read the config so a login never uses a stale URL.
         self.reload_config();
         let Some(req) = self.login_req(server) else { return };
@@ -557,12 +631,13 @@ impl State {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        self.auth_jobs.insert(key.clone(), AuthJob { action, cancel: cancel.clone(), url: None });
+        self.auth_jobs.insert(key.clone(), AuthJob { action, cancel: cancel.clone(), url: None, auto });
         self.run(move |svc, post| {
-            let r = match action {
-                AuthAction::Login => svc.auth.login(&req, &cancel, &mut |url| post.send(Msg::LoginUrl(key.clone(), url.to_owned()))),
-                AuthAction::Refresh => svc.auth.refresh(&req),
-                AuthAction::Logout => svc.auth.logout(&req),
+            let r = match (action, auto) {
+                (AuthAction::Login, _) => svc.auth.login(&req, &cancel, &mut |url| post.send(Msg::LoginUrl(key.clone(), url.to_owned()))),
+                (AuthAction::Refresh, Some(now)) => svc.auth.refresh_if_due(&req, now + REFRESH_AHEAD_MS),
+                (AuthAction::Refresh, None) => svc.auth.refresh(&req),
+                (AuthAction::Logout, _) => svc.auth.logout(&req),
             };
             Msg::AuthDone(key, req.server, action, r)
         });
@@ -862,13 +937,19 @@ mod tests {
 
     use std::sync::Mutex;
 
-    /// Fixture OAuth that keeps the URL of each login.
-    struct LoginUrls(Arc<Mutex<Vec<String>>>);
+    type Log = Arc<Mutex<Vec<String>>>;
+
+    /// Fixture OAuth that logs each login and automatic refresh; refreshes fail when `fail`.
+    struct LoginUrls(Log, bool);
 
     impl Auth for LoginUrls {
         fn login(&self, req: &LoginReq, _: &AtomicBool, _: &mut dyn FnMut(&str)) -> Result<(), String> {
             self.0.lock().unwrap().push(req.url.clone());
             Ok(())
+        }
+        fn refresh_if_due(&self, req: &LoginReq, due_by: u64) -> Result<(), String> {
+            self.0.lock().unwrap().push(format!("refresh {} by {due_by}", req.key()));
+            if self.1 { Err("invalid_grant".into()) } else { Ok(()) }
         }
         fn refresh(&self, _: &LoginReq) -> Result<(), String> {
             Ok(())
@@ -891,18 +972,24 @@ mod tests {
     }
 
     /// A home of its own in the temp dir with the user config, and the URLs logins used.
-    fn edited_home(name: &str) -> (State, Arc<Mutex<Vec<String>>>) {
+    fn edited_home(name: &str) -> (State, Log) {
         let home = std::env::temp_dir().join(format!("mcpu-dash-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let paths = Paths::for_home(home);
         write(&paths.user_config(), &servers("https://old.example/mcp"), 1);
-        let logins = Arc::new(Mutex::new(Vec::new()));
+        home_state(paths, Settings::default(), false)
+    }
+
+    /// A State over `paths` with logging fake OAuth.
+    fn home_state(paths: Paths, settings: Settings, fail: bool) -> (State, Log) {
+        let logins = Log::default();
         let services = Services {
             runner: Box::new(fixtures::FakeCli),
-            auth: Box::new(LoginUrls(logins.clone())),
+            auth: Box::new(LoginUrls(logins.clone(), fail)),
             prober: Box::new(fixtures::FakeProber),
         };
-        let mut s = State::new(services, paths, Settings::default(), None);
+        let path = paths.settings_file();
+        let mut s = State::new(services, paths, settings, Some(path));
         s.run_inline();
         s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
         (s, logins)
@@ -960,5 +1047,92 @@ mod tests {
         write(&user, r#"{ "notion": { "url": "https://mcp.notion.com/mcp" } }"#, 4);
         assert!(s.refresh_config_if_changed());
         assert_eq!((s.tool_server.as_deref(), s.tools.is_none()), (None, true), "server gone");
+    }
+
+    // --- Automatic refresh, on a fake clock ---
+
+    /// When the fixture logins expire, in ms.
+    const T: u64 = 1_800_000_000_000;
+    const MIN: u64 = 60_000;
+    const LINEAR: &str = "linear@https://old.example/mcp";
+
+    /// `linear` logged in under its configured URL, and `notion` only under an old one.
+    fn with_logins(s: &mut State) {
+        let entry = |server: &str, url: &str| json!({ "server": server, "serverUrl": url, "loggedIn": true, "tokensExpireAt": crate::format::iso(T), "updatedAt": "" });
+        let meta = json!({ "version": 1, "servers": {
+            LINEAR: entry("linear", "https://old.example/mcp"),
+            "notion@https://old.notion.example/mcp": entry("notion", "https://old.notion.example/mcp"),
+        }});
+        write(&s.store.meta_path(), &meta.to_string(), 1);
+        s.refresh_auth();
+    }
+
+    fn refreshing(name: &str, settings: Settings, fail: bool) -> (State, Log) {
+        let (s, _) = edited_home(name);
+        let (mut s, log) = home_state(s.paths.clone(), settings, fail);
+        with_logins(&mut s);
+        (s, log)
+    }
+
+    fn take(log: &Log) -> Vec<String> {
+        std::mem::take(&mut *log.lock().unwrap())
+    }
+
+    use serde_json::json;
+
+    #[test]
+    fn auto_refresh_runs_near_expiry_only_and_skips_stale_logins() {
+        let (mut s, log) = refreshing("auto-near", Settings::default(), false);
+        s.auto_refresh(T - 10 * MIN);
+        assert!(take(&log).is_empty(), "far from expiry");
+        s.auto_refresh(T - 4 * MIN);
+        assert_eq!(take(&log), [format!("refresh {LINEAR} by {}", T + MIN)], "near expiry; the old notion URL is skipped");
+        s.auto_refresh(T - 4 * MIN + 30_000);
+        assert!(take(&log).is_empty(), "at most one try a minute");
+        s.auto_refresh(T + 60 * MIN);
+        assert_eq!(take(&log).len(), 1, "already expired");
+
+        // One refresh in flight per server.
+        s.auth_jobs.insert(LINEAR.into(), AuthJob { action: AuthAction::Refresh, cancel: Arc::default(), url: None, auto: Some(T) });
+        s.auto_refresh(T + 62 * MIN);
+        assert!(take(&log).is_empty());
+    }
+
+    #[test]
+    fn auto_refresh_is_off_globally_or_per_login() {
+        let off = Settings { auto_refresh: Some(false), ..Settings::default() };
+        let (mut s, log) = refreshing("auto-off", off, false);
+        s.auto_refresh(T);
+        assert!(take(&log).is_empty(), "off");
+        s.set_auto_refresh(LINEAR, true);
+        s.auto_refresh(T);
+        assert_eq!(take(&log).len(), 1, "on for this login while off globally");
+
+        let (mut s, log) = refreshing("auto-per", Settings::default(), false);
+        s.set_auto_refresh(LINEAR, false);
+        s.auto_refresh(T);
+        assert!(take(&log).is_empty(), "off for this login while on globally");
+
+        // The choice is saved and read back after a restart.
+        let file = s.paths.settings_file();
+        let saved = Settings::load(&file, &s.paths).unwrap();
+        assert_eq!(saved.auto_refresh_servers.get(LINEAR), Some(&false));
+        let (mut s, log) = home_state(s.paths.clone(), saved, false);
+        with_logins(&mut s);
+        s.auto_refresh(T);
+        assert!(take(&log).is_empty());
+    }
+
+    #[test]
+    fn a_failed_auto_refresh_backs_off_without_a_notice() {
+        let (mut s, log) = refreshing("auto-fail", Settings::default(), true);
+        s.auto_refresh(T);
+        assert_eq!(take(&log).len(), 1);
+        assert_eq!(s.notice, None);
+        assert!(s.refresh_failed(LINEAR).is_some_and(|e| e.contains("invalid_grant")));
+        s.auto_refresh(T + MIN);
+        assert!(take(&log).is_empty(), "backing off");
+        s.auto_refresh(T + 5 * MIN);
+        assert_eq!(take(&log).len(), 1, "retried after the backoff");
     }
 }

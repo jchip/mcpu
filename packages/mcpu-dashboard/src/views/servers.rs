@@ -6,6 +6,7 @@ use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Swi
 use super::{card, hint, load_error, mono, muted, scroll_body};
 use crate::config::{ServerConfig, Transport};
 use crate::format::{duration, now_ms, parse_iso, shown};
+use crate::oauth::store::entry_key;
 use crate::probe::Probe;
 use crate::state::{AuthAction, State};
 
@@ -81,6 +82,11 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
             );
         }
     }
+    if let Some((url, _)) = server.oauth_target()
+        && s.auth_meta(&server.name, url).is_some_and(|m| m.logged_in)
+    {
+        card = card.child(auto_refresh(s, k, &server.name, url));
+    }
     for (title, values) in [("Headers", headers), ("Env", env)] {
         let Some(values) = values.filter(|v| !v.is_empty()) else { continue };
         let mut list = col().gap(2.0).child(text(title).font(k.ty.small_medium).color(c.text_faint));
@@ -98,6 +104,29 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         card = card.child(hint(k, "If the browser did not open, visit:")).child(mono(k, url).key(format!("auth-url-{}", server.name)));
     }
     card
+}
+
+/// The login's own auto-refresh switch, and why its last automatic refresh failed.
+fn auto_refresh(s: &State, k: &Kit, server: &str, url: &str) -> El {
+    let key = entry_key(server, url);
+    let on = s.settings.auto_refresh_for(&key);
+    let k2 = key.clone();
+    let mut r = row().w_full().gap(12.0).items_center().child(
+        Switch::new(on)
+            .standard()
+            .label("Refresh automatically")
+            .on_toggle(move |s: &mut State| {
+                let on = s.settings.auto_refresh_for(&k2);
+                s.set_auto_refresh(&k2, !on);
+            })
+            .build(k)
+            .key(format!("auto-refresh-{server}")),
+    );
+    if let Some(e) = s.refresh_failed(&key) {
+        let then = if on { " Retrying in a few minutes." } else { "" };
+        r = r.child(hint(k, format!("Automatic refresh failed: {e}.{then}")).shrink().min_w(0.0).key(format!("auto-refresh-error-{server}")));
+    }
+    r
 }
 
 fn small(label: &str, variant: ButtonVariant) -> Button {

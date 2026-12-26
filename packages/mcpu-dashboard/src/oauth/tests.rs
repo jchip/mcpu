@@ -321,6 +321,37 @@ fn logout_clears_and_revokes_every_url_of_the_server() {
 }
 
 #[test]
+fn auto_refresh_reads_the_store_again_and_skips_a_refresh_already_done() {
+    let mock = Mock::start(Opts::default());
+    let r = rig("oauth-auto-refresh");
+    let rq = req(&mock, None);
+    login(&r, &rq).unwrap();
+    let key = rq.key();
+    let tokens = || mock.seen("/auth/token").len();
+    let due_by = crate::format::now_ms() + 300_000;
+
+    // Fresh tokens: nothing to do.
+    let before = tokens();
+    r.oauth.refresh_if_due(&rq, due_by).unwrap();
+    assert_eq!(tokens(), before, "not due");
+
+    // The CLI refreshed and rotated the refresh token; the saved login then expired.
+    let meta = Meta { tokens_expire_at: Some(crate::format::iso(1_000)), ..r.oauth.store.list().unwrap().remove(&key).unwrap() };
+    let mut secret = r.oauth.store.secret(&key).unwrap().unwrap();
+    secret.tokens.insert("refresh_token".into(), "refresh-from-cli".into());
+    r.oauth.store.save(&key, meta, secret).unwrap();
+    r.oauth.refresh_if_due(&rq, due_by).unwrap();
+    let sent = mock.seen("/auth/token").pop().unwrap();
+    assert_eq!(sent.form["refresh_token"], "refresh-from-cli", "the latest token on disk");
+
+    // Already refreshed: a second due check does not refresh again.
+    let before = tokens();
+    r.oauth.refresh_if_due(&rq, due_by).unwrap();
+    assert_eq!(tokens(), before);
+    std::fs::remove_dir_all(&r.root).unwrap();
+}
+
+#[test]
 fn hosted_client_id_when_the_server_supports_metadata_documents() {
     let mock = Mock::start(Opts { cimd: true, hint: true, ..Opts::default() });
     let r = rig("oauth-cimd");
