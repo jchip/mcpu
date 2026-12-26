@@ -25,7 +25,8 @@ const USER_CONFIG: &str = r#"{
   "events": { "type": "websocket", "url": "wss://events.example/mcp" },
   "figma-desktop": { "url": "http://127.0.0.1:3845/mcp" },
   "notion": { "url": "https://mcp.notion.com/mcp" },
-  "staging": { "url": "https://mcp.staging.example/mcp" }
+  "staging": { "url": "https://mcp.staging.example/mcp" },
+  "atlassian": { "url": "https://mcp.atlassian.com/v1/mcp" }
 }"#;
 
 /// Writes through a temp file, so parallel tests never see a torn file.
@@ -121,6 +122,20 @@ Lists issues in a team, newest first.
 /// What `mcpu call linear list_issues` prints: JSON.
 const ISSUES_OUTPUT: &str = r#"{"issues":[{"id":"ENG-12","title":"Fix login","done":false,"points":3},{"id":"ENG-9","title":"Docs","done":true,"points":null}]}"#;
 
+/// Parameters for Atlassian's `editJiraIssue`, as typed in the JSON box: nested fields,
+/// a multi-line Markdown body and a string full of shell and CLI syntax.
+pub const JIRA_PARAMS: &str = r###"{
+  "cloudId": "acme",
+  "issueIdOrKey": "EXP-123",
+  "fields": [
+    { "id": "labels", "value": ["a", "b"] },
+    { "id": "customfield_10004", "value": 1 },
+    { "name": "Description", "value": "## Summary\n\n- one\n- two\n\n```sh\necho hi\n```" },
+    { "name": "Summary", "value": "Say \"hi\" to $USER: a=b, c,d \\ 🚀" }
+  ],
+  "contentFormat": "markdown"
+}"###;
+
 /// Plays `mcpu info` and `mcpu call` for the fixture servers.
 pub struct FakeCli;
 
@@ -173,6 +188,8 @@ fn tools_json(server: &str) -> serde_json::Value {
             let schema = json!({ "type": "object", "properties": { "code": { "type": "string" } }, "required": ["code"] });
             json!(["search", "execute"].map(|name| json!({ "name": name, "description": docs[name], "inputSchema": schema })))
         }
+        // Atlassian's real schema: an object, an array of objects, enums and an integer.
+        "atlassian" => json!([serde_json::from_str::<serde_json::Value>(include_str!("../tests/fixtures/atl-editJiraIssue.json")).unwrap_or_default()]),
         _ => json!({ "name": "ping", "description": "Check the server answers.", "inputSchema": { "type": "object" } }),
     }
 }
@@ -227,9 +244,14 @@ impl Prober for FakeProber {
 impl State {
     /// The fixture home with fakes; jobs run inline so a headless frame shows data.
     pub fn with_fixtures() -> State {
+        State::with_runner(Box::new(FakeCli))
+    }
+
+    /// The fixture home with another process runner.
+    pub fn with_runner(runner: Box<dyn Runner>) -> State {
         let paths = config_tree();
         let settings = settings(&paths);
-        let mut s = State::new(Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth), prober: Box::new(FakeProber) }, paths, settings, None);
+        let mut s = State::new(Services { runner, auth: Box::new(FakeAuth), prober: Box::new(FakeProber) }, paths, settings, None);
         s.run_inline();
         s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
         s.rescan();

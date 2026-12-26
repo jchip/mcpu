@@ -154,3 +154,235 @@ fn tool_docs_render_as_markdown_and_json_results_show() {
     }
     assert!(rt.state.result.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.starts_with("{\n"))));
 }
+
+// --- Tool form against Atlassian's editJiraIssue schema ---
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+use crate::cli::{Fail, Limit, Output, Runner};
+use crate::fixtures::{FakeCli, JIRA_PARAMS};
+
+/// Each `mcpu` argv the CLI was given.
+type Runs = Arc<Mutex<Vec<Vec<String>>>>;
+
+/// The fixture CLI, keeping each argv.
+struct Recorder(Runs);
+
+impl Runner for Recorder {
+    fn run(&self, program: &std::path::Path, args: &[String], cwd: &std::path::Path, limit: &Limit) -> Result<Output, Fail> {
+        self.0.lock().unwrap().push(args.to_vec());
+        FakeCli.run(program, args, cwd, limit)
+    }
+}
+
+/// The Tools tab on a tool, with every argv the CLI gets.
+fn recorded_tool(server: &str, tool: usize) -> (Runtime<State>, Runs) {
+    let runs = Arc::default();
+    let mut s = State::with_runner(Box::new(Recorder(Arc::clone(&runs))));
+    s.show_tab(Tab::Tools);
+    s.refresh_tools(server.to_owned());
+    s.select_tool(tool);
+    (runtime(s), runs)
+}
+
+/// The last `call` argv.
+fn last_call(runs: &Runs) -> Vec<String> {
+    runs.lock().unwrap().iter().rev().find(|a| a.iter().any(|x| x == "call")).cloned().expect("no call")
+}
+
+/// Parses tool arguments the way `mcpu call` does: `--<key>:<type>=<value>`, split at the
+/// first `=`, and `JSON.parse` for the `object` type.
+fn cli_params(args: &[String]) -> Value {
+    let start = args.iter().position(|a| a == "call").expect("call") + 3;
+    let mut out = serde_json::Map::new();
+    for arg in &args[start..] {
+        let (head, raw) = arg.strip_prefix("--").and_then(|a| a.split_once('=')).unwrap_or_else(|| panic!("bad arg {arg}"));
+        let (key, ty) = head.split_once(':').unwrap_or_else(|| panic!("untyped arg {arg}"));
+        assert_eq!(ty, "object", "{arg}");
+        out.insert(key.to_owned(), serde_json::from_str(raw).unwrap_or_else(|e| panic!("{arg}: {e}")));
+    }
+    Value::Object(out)
+}
+
+fn jira_params() -> Value {
+    serde_json::from_str(JIRA_PARAMS).unwrap()
+}
+
+/// The exact argv for [`JIRA_PARAMS`].
+const JIRA_ARGV: [&str; 8] = [
+    "--json",
+    "call",
+    "atlassian",
+    "editJiraIssue",
+    r#"--cloudId:object="acme""#,
+    r#"--issueIdOrKey:object="EXP-123""#,
+    r###"--fields:object=[{"id":"labels","value":["a","b"]},{"id":"customfield_10004","value":1},{"name":"Description","value":"## Summary\n\n- one\n- two\n\n```sh\necho hi\n```"},{"name":"Summary","value":"Say \"hi\" to $USER: a=b, c,d \\ 🚀"}]"###,
+    r#"--contentFormat:object="markdown""#,
+];
+
+#[test]
+fn jira_schema_falls_back_to_one_json_box() {
+    let (rt, _) = recorded_tool("atlassian", 0);
+    let form = rt.state.form.as_ref().expect("form");
+    assert!(!form.supported && form.raw, "nested assignee and fields");
+    assert_eq!(form.json.text, "{}");
+    assert!(rt.find("params-json").is_some());
+    assert!(rt.find("toggle-json").is_none(), "no form to switch to");
+    assert!(rt.find("input-cloudId").is_none());
+    assert!(rt.find("schema").is_some(), "the schema shows what to type");
+}
+
+#[test]
+fn jira_json_reaches_the_cli_unchanged() {
+    let (mut rt, runs) = recorded_tool("atlassian", 0);
+    rt.state.form.as_mut().unwrap().json = rune::TextEdit::new(JIRA_PARAMS);
+    press(&mut rt, "run");
+    assert_eq!(rt.state.result, Some(Ok(crate::fixtures::CALL_OUTPUT.to_owned())));
+    let args = last_call(&runs);
+    assert_eq!(args, JIRA_ARGV);
+    // Strings stay strings, numbers numbers, newlines and escapes intact.
+    let back = cli_params(&args);
+    assert_eq!(back, jira_params());
+    assert_eq!(back["fields"][1]["value"], json!(1));
+    assert_eq!(back["fields"][3]["value"], "Say \"hi\" to $USER: a=b, c,d \\ 🚀");
+    assert!(back["fields"][2]["value"].as_str().unwrap().contains("\n- two\n"));
+}
+
+/// editJiraIssue without its nested parameters, plus string, boolean and number
+/// parameters with defaults, so every parameter gets a field.
+fn flat_jira_tool() -> crate::cli::Tool {
+    let tool: crate::cli::Tool = serde_json::from_str(include_str!("../../tests/fixtures/atl-editJiraIssue.json")).unwrap();
+    let mut schema = tool.input_schema.clone();
+    let props = schema["properties"].as_object_mut().unwrap();
+    props.retain(|_, p| !matches!(p["type"].as_str(), Some("object" | "array")));
+    props.insert("summary".into(), json!({ "type": "string", "description": "One line" }));
+    props.insert("description".into(), json!({ "type": "string", "description": "Markdown body" }));
+    props.insert("notifyUsers".into(), json!({ "type": "boolean", "default": true }));
+    props.insert("storyPoints".into(), json!({ "type": "number", "default": 0.5 }));
+    crate::cli::Tool { input_schema: schema, ..tool }
+}
+
+/// A window tall enough to show every field and the Run button.
+fn flat_form() -> (Runtime<State>, Runs) {
+    let (rt, runs) = recorded_tool("atlassian", 0);
+    let mut s = rt.state;
+    s.tools = Some(Ok(vec![flat_jira_tool()]));
+    s.select_tool(0);
+    let mut rt = Runtime::new(s, super::view, (1180.0, 2400.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    (rt, runs)
+}
+
+/// Presses the first choice of an enum field.
+fn press_first_choice(rt: &mut Runtime<State>, name: &str) {
+    let ([x, y, _, h], _) = rt.presented(&format!("input-{name}")).unwrap_or_else(|| panic!("no enum {name}"));
+    rt.pointer_down(x + 8.0, y + h / 2.0);
+    rt.pointer_up(x + 8.0, y + h / 2.0);
+    for _ in 0..3 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn set(rt: &mut Runtime<State>, name: &str, text: &str) {
+    let form = rt.state.form.as_mut().unwrap();
+    form.fields.iter_mut().find(|f| f.name == name).unwrap_or_else(|| panic!("no field {name}")).edit = rune::TextEdit::new(text);
+    rt.frame(1.0 / 60.0);
+}
+
+const MARKDOWN: &str = "## Steps\n\n1. Open `a=b`\n2. Run:\n\n```sh\necho \"$HOME\"\n```\n";
+const TRICKY: &str = r#"Say "hi" to $USER: a=b, c,d \ C:\tmp 🚀 --x=1"#;
+
+/// What a filled flat form sends, in field order: required first, then schema order.
+fn flat_argv() -> Vec<String> {
+    let s = |v: Value| v.to_string();
+    let mut argv: Vec<String> = ["--json", "call", "atlassian", "editJiraIssue"].map(String::from).to_vec();
+    argv.extend([
+        format!("--cloudId:object={}", s(json!("acme"))),
+        r#"--issueIdOrKey:object="10042""#.to_owned(),
+        r#"--contentFormat:object="markdown""#.to_owned(),
+        "--rankCustomFieldId:object=10019".to_owned(),
+        format!("--summary:object={}", s(json!(TRICKY))),
+        format!("--description:object={}", s(json!(MARKDOWN))),
+        "--notifyUsers:object=true".to_owned(),
+        "--storyPoints:object=0.5".to_owned(),
+    ]);
+    argv
+}
+
+fn fill_flat(rt: &mut Runtime<State>) {
+    set(rt, "cloudId", "acme");
+    set(rt, "issueIdOrKey", "10042");
+    set(rt, "rankCustomFieldId", "10019");
+    set(rt, "summary", TRICKY);
+    set(rt, "description", MARKDOWN);
+    press_first_choice(rt, "contentFormat");
+}
+
+#[test]
+fn flat_jira_fields_render_with_required_marks_enums_and_defaults() {
+    let (rt, _) = flat_form();
+    let form = rt.state.form.as_ref().unwrap();
+    assert!(form.supported && !form.raw);
+    let names: Vec<&str> = form.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names[..2], ["cloudId", "issueIdOrKey"], "required first");
+    for f in &form.fields {
+        assert!(rt.find(&format!("input-{}", f.name)).is_some(), "no input for {}", f.name);
+        assert_eq!(f.required, names[..2].contains(&f.name.as_str()), "{}", f.name);
+    }
+    let field = |n: &str| form.fields.iter().find(|f| f.name == n).unwrap();
+    assert_eq!(field("contentFormat").kind, crate::form::FieldKind::Enum(vec![json!("markdown"), json!("html")]));
+    assert_eq!(field("contentFormat").choice, None, "no default: unset");
+    assert_eq!(field("rankCustomFieldId").kind, crate::form::FieldKind::Integer);
+    assert_eq!(field("notifyUsers").on, Some(true));
+    assert_eq!(field("storyPoints").edit.text, "0.5");
+    assert!(rt.find("field-doc-cloudId").is_some());
+}
+
+#[test]
+fn flat_jira_form_sends_exact_argv_and_values_round_trip() {
+    let (mut rt, runs) = flat_form();
+    fill_flat(&mut rt);
+    press(&mut rt, "run");
+    assert!(rt.state.result.as_ref().is_some_and(|r| r.is_ok()), "{:?}", rt.state.result);
+    let args = last_call(&runs);
+    assert_eq!(args, flat_argv());
+    let back = cli_params(&args);
+    assert_eq!(back["issueIdOrKey"], json!("10042"), "a numeric-looking string stays a string");
+    assert_eq!(back["rankCustomFieldId"], json!(10019));
+    assert_eq!(back["summary"], json!(TRICKY));
+    assert_eq!(back["description"], json!(MARKDOWN));
+    assert_eq!(back["storyPoints"], json!(0.5));
+}
+
+#[test]
+fn flat_jira_edit_as_json_sends_the_same_argv() {
+    let (mut rt, runs) = flat_form();
+    fill_flat(&mut rt);
+    press(&mut rt, "toggle-json");
+    assert!(rt.state.form.as_ref().unwrap().raw);
+    assert!(rt.find("params-json").is_some());
+    press(&mut rt, "run");
+    assert_eq!(last_call(&runs), flat_argv());
+}
+
+#[test]
+fn flat_jira_empty_optionals_are_omitted() {
+    let (mut rt, runs) = flat_form();
+    set(&mut rt, "cloudId", "acme");
+    set(&mut rt, "issueIdOrKey", "EXP-1");
+    set(&mut rt, "summary", "   ");
+    set(&mut rt, "storyPoints", "");
+    press(&mut rt, "run");
+    let args = last_call(&runs);
+    assert_eq!(
+        args,
+        ["--json", "call", "atlassian", "editJiraIssue", r#"--cloudId:object="acme""#, r#"--issueIdOrKey:object="EXP-1""#, "--notifyUsers:object=true"]
+    );
+    // Picking an enum twice unsets it again.
+    press_first_choice(&mut rt, "contentFormat");
+    press_first_choice(&mut rt, "contentFormat");
+    press(&mut rt, "run");
+    assert_eq!(last_call(&runs).len(), 7);
+}

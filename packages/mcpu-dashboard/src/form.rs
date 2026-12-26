@@ -57,6 +57,25 @@ fn kind_of(prop: &Value) -> Option<FieldKind> {
     }
 }
 
+impl Field {
+    /// The value to send; `None` when unset.
+    fn value(&self) -> Result<Option<Value>, String> {
+        let text = self.edit.text.trim();
+        Ok(match &self.kind {
+            FieldKind::Text if text.is_empty() => None,
+            FieldKind::Text => Some(Value::String(self.edit.text.clone())),
+            FieldKind::Number | FieldKind::Integer if text.is_empty() => None,
+            FieldKind::Number => {
+                let n: f64 = text.parse().map_err(|_| format!("{} must be a number", self.name))?;
+                Some(serde_json::Number::from_f64(n).map(Value::Number).ok_or_else(|| format!("{} must be finite", self.name))?)
+            }
+            FieldKind::Integer => Some(Value::from(text.parse::<i64>().map_err(|_| format!("{} must be an integer", self.name))?)),
+            FieldKind::Bool => self.on.map(Value::Bool),
+            FieldKind::Enum(values) => self.choice.and_then(|i| values.get(i)).cloned(),
+        })
+    }
+}
+
 /// Display text for an enum value or default.
 pub fn value_text(v: &Value) -> String {
     match v {
@@ -124,36 +143,34 @@ impl Form {
                 _ => Err("Parameters must be a JSON object".to_owned()),
             };
         }
+        self.field_values(true).map(Value::Object)
+    }
+
+    /// Values of the set fields. Strict fails on a missing or bad field; otherwise a bad
+    /// number is kept as its text, so no typed value is lost.
+    fn field_values(&self, strict: bool) -> Result<Map<String, Value>, String> {
         let mut out = Map::new();
         for f in &self.fields {
-            let text = f.edit.text.trim();
-            let value = match &f.kind {
-                FieldKind::Text if text.is_empty() => None,
-                FieldKind::Text => Some(Value::String(f.edit.text.clone())),
-                FieldKind::Number | FieldKind::Integer if text.is_empty() => None,
-                FieldKind::Number => {
-                    let n: f64 = text.parse().map_err(|_| format!("{} must be a number", f.name))?;
-                    Some(serde_json::Number::from_f64(n).map(Value::Number).ok_or_else(|| format!("{} must be finite", f.name))?)
-                }
-                FieldKind::Integer => Some(Value::from(text.parse::<i64>().map_err(|_| format!("{} must be an integer", f.name))?)),
-                FieldKind::Bool => f.on.map(Value::Bool),
-                FieldKind::Enum(values) => f.choice.and_then(|i| values.get(i)).cloned(),
+            let value = match f.value() {
+                Ok(v) => v,
+                Err(_) if !strict => Some(Value::String(f.edit.text.clone())),
+                Err(e) => return Err(e),
             };
             match value {
                 Some(v) => {
                     out.insert(f.name.clone(), v);
                 }
-                None if f.required => return Err(format!("{} is required", f.name)),
+                None if strict && f.required => return Err(format!("{} is required", f.name)),
                 None => {}
             }
         }
-        Ok(Value::Object(out))
+        Ok(out)
     }
 
     /// Switches between fields and raw JSON, carrying the current values into the JSON.
     pub fn toggle_raw(&mut self) {
         if !self.raw {
-            let params = self.params().unwrap_or_else(|_| Value::Object(Map::new()));
+            let params = Value::Object(self.field_values(false).unwrap_or_default());
             self.json = TextEdit::new(serde_json::to_string_pretty(&params).unwrap_or_default());
             self.raw = true;
         } else if self.supported {
@@ -235,6 +252,19 @@ mod tests {
         assert_eq!(v["query"], "dogs");
         form.toggle_raw();
         assert!(!form.raw);
+    }
+
+    #[test]
+    fn toggling_to_json_keeps_values_while_a_field_is_missing_or_bad() {
+        let mut form = Form::from_schema(&schema());
+        let set = |form: &mut Form, name: &str, text: &str| {
+            form.fields.iter_mut().find(|f| f.name == name).unwrap().edit = TextEdit::new(text);
+        };
+        set(&mut form, "note", "line 1\nline 2");
+        set(&mut form, "ratio", "half");
+        form.toggle_raw();
+        let v: Value = serde_json::from_str(&form.json.text).unwrap();
+        assert_eq!(v, json!({ "limit": 10, "ratio": "half", "mode": "fast", "note": "line 1\nline 2" }));
     }
 
     #[test]

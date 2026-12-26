@@ -648,7 +648,7 @@ mod tests {
     fn fixtures_load_user_servers_auth_and_activity() {
         let s = State::with_fixtures();
         assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&Target::User));
-        assert_eq!(s.server_names(), ["filesystem", "github", "linear", "internal-api", "figma", "events", "figma-desktop", "notion", "staging"]);
+        assert_eq!(s.server_names(), ["filesystem", "github", "linear", "internal-api", "figma", "events", "figma-desktop", "notion", "staging", "atlassian"]);
         let linear = s.auth_meta("linear", "https://mcp.linear.app/mcp").unwrap();
         assert!(linear.logged_in);
         assert!(s.login_req("internal-api").is_none(), "credential header: no OAuth");

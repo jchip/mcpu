@@ -1,0 +1,130 @@
+{
+ "name": "editJiraIssue",
+ "title": "Edit Jira issue",
+ "description": "Edit an existing Jira issue. Set a field via this tool's field input(s) - see each one's own description for key and value formats. Every field is set, not appended: send the full list for labels, components and other multi-value fields. Change status or move to a sprint with transitionJiraIssue, and convert Task\u2194Sub-task with convertJiraIssueHierarchy. Empty description or environment with \"\". When editing a body that holds inline media, use contentFormat: html, or the media is dropped. Reorder on a board with rankBeforeIssue or rankAfterIssue; fields are saved first, so a failed reorder leaves the edit applied and returns ranking.ranked: false. The response shows only getJiraIssue's default fields, so other fields you set are not echoed back.\n",
+ "inputSchema": {
+  "type": "object",
+  "properties": {
+   "cloudId": {
+    "type": "string",
+    "description": "Atlassian site UUID, hostname, URL, or site prefix such as \"acme\". If unknown, list accessible resources."
+   },
+   "issueIdOrKey": {
+    "type": "string",
+    "description": "Issue key (e.g. PROJ-123)."
+   },
+   "assignee": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 255,
+      "description": "Account ID to use directly, no lookup."
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 255,
+      "description": "Email or display name, resolved to an account ID among the issue's assignable users. \"-1\" selects the project's automatic assignee."
+     }
+    },
+    "additionalProperties": false,
+    "description": "New assignee: {\"name\":\"...\"} (an email or display name, resolved to an accountId among the issue's assignable users; \"-1\" for the project's automatic assignee) or {\"id\":\"<accountId>\"}; An ambiguous or unknown value returns an error with candidates rather than being guessed. To unassign, use fields as a list with {\"name\":\"Assignee\",\"value\":null}.\n"
+   },
+   "fields": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "maxLength": 255,
+       "description": "Field id, e.g. customfield_10016 or labels."
+      },
+      "key": {
+       "type": "string",
+       "maxLength": 255,
+       "description": "Field key."
+      },
+      "name": {
+       "type": "string",
+       "maxLength": 255,
+       "description": "Field display name, e.g. \"Story Points\"."
+      }
+     },
+     "additionalProperties": true
+    },
+    "minItems": 1,
+    "maxItems": 50,
+    "description": "Fields to set on the issue, as a list of entries. Each entry has exactly one of name, id or key plus \"value\" and no other keys. Only fields on the issue's edit screen can be set (status changes use transitionJiraIssue). Names and values are resolved automatically, so no field lookup is needed. Values: a list for multi-select fields (the full list replaces the current one); a user as an email, display name or {\"id\":\"<accountId>\"}; a cascading select as \"Parent / Child\"; options by name ({\"name\":\"...\"}) or id ({\"id\":\"...\"}); Atlassian Teams by name as in the examples. Examples:\n  [{\"name\":\"Team\",\"value\":{\"name\":\"Platform\"}}]              \u2190 Atlassian Team by name\n  [{\"name\":\"Effort\",\"value\":3}]                              \u2190 number field by name\n  [{\"name\":\"Customer impact\",\"value\":{\"name\":\"High\"}}]       \u2190 select by option name\n  [{\"id\":\"customfield_10099\",\"value\":\"text\"},{\"name\":\"Go live\",\"value\":\"2027-01-15\"}]  \u2190 one entry per field\n  [{\"name\":\"Reviewer note\",\"value\":null}]                    \u2190 clear a field\nA wrong field name or value returns the valid choices to retry with. Rich-text fields (description, environment) take markdown. To @mention someone, write the whole body as HTML with contentFormat: html, e.g. <p><span data-type=\"mention\" data-user-id=\"ACCOUNT_ID\">@Name</span> please review</p>, taking ACCOUNT_ID from lookupJiraAccountId; never invent one. In HTML, standard tags (p, h1-h6, ul/ol/li, table, a, pre/code, strong/em) need no guide, and a task list is <ul data-type=\"task-list\"><li data-type=\"task-item\"><input type=\"checkbox\"> item</li></ul>. In HTML a link is <a href=\"URL\">text</a>. Only for a smart link card write <a href=\"URL\" data-card-appearance=\"inline\"></a>; it shows no link text. Get the format guide (executeRead name=getContentFormatGuide, inputs={toolName: \"editJiraIssue\", reference}) only for inline media, panels, expands, status lozenges or table options. Set reference to just the section you need: \"block-elements\" for panels and expands, \"inline-elements\" for status lozenges, \"media\" for inline media, or \"tables\" for table options.\n"
+   },
+   "inlineFileId": {
+    "type": "array",
+    "items": {},
+    "description": "Media file ID(s) from uploadAttachmentToJiraIssue to append inline to the description, e.g. [\"id1\",\"id2\"]. Requires contentFormat: html and a matching inlineFileCollection (paired by index). Appends at the end, keeping existing content; for exact placement, author the media node in the HTML description instead. A file already embedded in the body is rejected (would duplicate).\n"
+   },
+   "inlineFileCollection": {
+    "type": "array",
+    "items": {},
+    "description": "Media collection(s) from the upload step, paired to inlineFileId by index (a single value applies to all). Required whenever inlineFileId is set.\n"
+   },
+   "inlineFileName": {
+    "type": "array",
+    "items": {},
+    "description": "Optional file name(s) (from the upload step's fileName), paired to inlineFileId by index. Only selects the render shape: images render as a block image, other files as an inline chip. Omit to default to the image shape.\n"
+   },
+   "contentFormat": {
+    "type": "string",
+    "enum": [
+     "markdown",
+     "html"
+    ],
+    "description": "Body format for rich-text fields (description/environment). Defaults to markdown. html preserves inline media across a read-modify-write; a body fetched as HTML can be written straight back (Jira resolves media collection/filename server-side and omits them on read \u2014 not data loss). Requires the HTML content-format feature; when it is disabled the call is rejected rather than downgraded, because markdown would store the HTML tags as literal text and drop the media.\n"
+   },
+   "responseContentFormat": {
+    "type": "string",
+    "enum": [
+     "markdown",
+     "html"
+    ],
+    "description": "Output format for rich-text fields in the returned issue. Defaults to markdown. Bodies markdown cannot represent (media, panels, expands, statuses, @mentions) are always returned as HTML, so a follow-up edit does not destroy them. An explicit markdown request is overridden for those bodies, with a warning saying so; appliedContentFormat in the response reports the format you actually got.\n"
+   },
+   "rankBeforeIssue": {
+    "type": "string",
+    "description": "Optional. Rank this issue immediately before the given issue key or ID (LexoRank relative anchor). Mutually exclusive with rankAfterIssue. When omitted, editJiraIssue does not make ranking calls.\n"
+   },
+   "rankAfterIssue": {
+    "type": "string",
+    "description": "Optional. Rank this issue immediately after the given issue key or ID (LexoRank relative anchor). Mutually exclusive with rankBeforeIssue. When omitted, editJiraIssue does not make ranking calls.\n"
+   },
+   "rankCustomFieldId": {
+    "type": "integer",
+    "minimum": 1,
+    "description": "Optional. Numeric Rank field id for this rank call (e.g. 10020). Pass only when the user explicitly provides a Rank field id, or asks to reorder on a specific board's Rank field. For a named board, call getJiraBoardConfig first and use ranking.rankCustomFieldId. Do not invent or guess this id. Omit for ordinary reorders so Jira uses its default Rank field. Ignored unless rankBeforeIssue or rankAfterIssue is also set.\n"
+   },
+   "actionSource": {
+    "type": "string",
+    "enum": [
+     "jira_mcp_card",
+     "model_tool_call"
+    ],
+    "description": "Optional invocation attribution. Jira MCP cards set jira_mcp_card; omit for model/tool-loop calls."
+   }
+  },
+  "required": [
+   "cloudId",
+   "issueIdOrKey"
+  ],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+ },
+ "annotations": {
+  "title": "Edit Jira issue",
+  "readOnlyHint": false,
+  "destructiveHint": false,
+  "idempotentHint": true,
+  "openWorldHint": false
+ },
+ "execution": {
+  "taskSupport": "forbidden"
+ }
+}
