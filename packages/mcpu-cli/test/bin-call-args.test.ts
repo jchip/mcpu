@@ -88,4 +88,31 @@ describe('mcpu call', () => {
       expect(result.stdout).toBe('');
     });
   });
+
+  describe('--stdin', () => {
+    it('reads YAML arguments', () => {
+      const result = run(['echo', 'echo', '--stdin'], 'text: "007"\nn: 5\ntags:\n  - a\n');
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toEqual({ text: '007', n: 5, tags: ['a'] });
+    });
+
+    it('reads JSON arguments', () => {
+      const result = run(['echo', 'echo', '--stdin'], '{"text": "hi", "obj": {"a": 1}}');
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toEqual({ text: 'hi', obj: { a: 1 } });
+    });
+
+    it('lets flags override stdin keys', () => {
+      const result = run(['echo', 'echo', '--stdin', '--text=flag'], 'text: stdin\nn: 1\n');
+      expect(result.stderr).toBe('');
+      expect(JSON.parse(result.stdout)).toEqual({ text: 'flag', n: 1 });
+    });
+
+    it('fails cleanly on input that is not a mapping', () => {
+      const result = run(['echo', 'echo', '--stdin'], '- a\n- b\n');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/^Error: /);
+      expect(result.stderr).not.toContain('file://');
+    });
+  });
 });

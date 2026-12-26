@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { NixClap } from 'nix-clap';
+import { parse as parseYaml } from 'yaml';
 import colors from 'ansi-colors';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,25 @@ function formatRawResult(result: CommandResult): CommandResult {
     output,
     meta: Object.keys(restMeta).length > 0 ? restMeta : undefined,
   };
+}
+
+/**
+ * Read `call --stdin` tool arguments. YAML is a superset of JSON, so both parse.
+ */
+async function readStdinArgs(): Promise<Record<string, unknown>> {
+  if (process.stdin.isTTY) {
+    throw new Error('--stdin needs piped input (use a pipe or heredoc)');
+  }
+  process.stdin.setEncoding('utf8');
+  let text = '';
+  for await (const chunk of process.stdin) {
+    text += chunk;
+  }
+  const data = parseYaml(text);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('--stdin input must be a YAML or JSON mapping of tool arguments');
+  }
+  return data;
 }
 
 const __filename = fileURLToPath(import.meta.url);
@@ -184,11 +204,20 @@ const nc = new NixClap({
         allowUnknownOption: true,
         options: {
           stdin: {
-            desc: 'Read arguments from stdin as YAML',
+            desc: 'Read arguments from stdin as YAML or JSON (--key flags override)',
           },
         },
-        exec: async () => {
-          const rawResult = await coreExecute({ argv: process.argv.slice(2) });
+        exec: async (cmd: any) => {
+          let params: Record<string, unknown> | undefined;
+          if (cmd.jsonMeta.opts.stdin) {
+            try {
+              params = await readStdinArgs();
+            } catch (error) {
+              console.error(`Error: ${getErrorMessage(error)}`);
+              await exitAfterFlush(1);
+            }
+          }
+          const rawResult = await coreExecute({ argv: process.argv.slice(2), params });
           const result = formatRawResult(rawResult);
           if (result.output) {
             console.log(result.output);

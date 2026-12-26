@@ -1316,6 +1316,8 @@ export async function executeCallCommand(
           exitCode: 1,
         };
       }
+      // --key flags given alongside stdin/params override their keys.
+      toolArgs = { ...toolArgs, ...parseArgs(args.args, tool.inputSchema) };
     } else {
       toolArgs = parseArgs(args.args, tool.inputSchema);
     }

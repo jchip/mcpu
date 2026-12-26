@@ -507,6 +507,9 @@ mcpu call --raw chroma chroma_list_collections
 mcpu call filesystem read_file --path=/etc/hosts
 mcpu call filesystem read_file --path /etc/hosts
 mcpu call server tool --count:number=5 --items:object='["a","b"]'
+
+# Arguments as YAML or JSON on stdin; --key flags override stdin keys
+mcpu call filesystem read_file --stdin <<< 'path: /etc/hosts'
 mcpu call filesystem read_file --stdin <<< '{"path": "/etc/hosts"}'
 ```
 
