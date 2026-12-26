@@ -6,6 +6,7 @@ import { readFile, rename, unlink } from 'fs/promises';
 import { PidManager } from './daemon/pid-manager.ts';
 import { VERSION } from './version.ts';
 import { getErrorMessage, isNodeError } from './utils/error.ts';
+import { exitAfterFlush } from './utils/exit.ts';
 
 const output = (text: string) => console.log(text);
 
@@ -139,13 +140,13 @@ async function sendCommand(port: number, argv: string[], params?: any): Promise<
 
   if (result.success) {
     if (result.output) console.log(result.output);
-    process.exit(result.exitCode || 0);
+    await exitAfterFlush(result.exitCode || 0);
   } else {
     if (result.output) console.error(result.output);
     if (result.error && result.error !== result.output) {
       console.error(result.error);
     }
-    process.exit(result.exitCode || 1);
+    await exitAfterFlush(result.exitCode || 1);
   }
 }
 

@@ -11,6 +11,7 @@ import { addServer, addServerJson, parseEnvFlags, parseHeaderFlags, type Scope }
 import { executeSetup, createMigrationPlan, quotePath } from './commands/setup.ts';
 import { formatMcpResponse } from './formatters.ts';
 import type { CommandResult } from './types/result.ts';
+import { exitAfterFlush } from './utils/exit.ts';
 
 /**
  * Format raw result from call commands for CLI output
@@ -91,7 +92,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       tools: {
@@ -116,7 +117,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       info: {
@@ -130,7 +131,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       usage: {
@@ -144,7 +145,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       auth: {
@@ -166,7 +167,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       call: {
@@ -187,7 +188,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       exec: {
@@ -214,7 +215,7 @@ const nc = new NixClap({
           if (!result.success && result.error) {
             console.error(result.error);
           }
-          process.exit(result.exitCode || 0);
+          await exitAfterFlush(result.exitCode || 0);
         },
       },
       'add-json': {
@@ -238,7 +239,7 @@ const nc = new NixClap({
           const result = await addServerJson(name, json, scope);
 
           console.log(result.message);
-          process.exit(result.success ? 0 : 1);
+          await exitAfterFlush(result.success ? 0 : 1);
         },
       },
       add: {
@@ -314,7 +315,7 @@ const nc = new NixClap({
           });
 
           console.log(result.message);
-          process.exit(result.success ? 0 : 1);
+          await exitAfterFlush(result.success ? 0 : 1);
         },
       },
       mcp: {
@@ -341,7 +342,7 @@ const nc = new NixClap({
               const result = await addServerJson(name, json, scope);
 
               console.log(result.message);
-              process.exit(result.success ? 0 : 1);
+              await exitAfterFlush(result.success ? 0 : 1);
             },
           },
           add: {
@@ -417,7 +418,7 @@ const nc = new NixClap({
               });
 
               console.log(result.message);
-              process.exit(result.success ? 0 : 1);
+              await exitAfterFlush(result.success ? 0 : 1);
             },
           },
         },
@@ -434,7 +435,7 @@ const nc = new NixClap({
             agentInstructions = readFileSync(agentInstructionsPath, 'utf-8');
           } catch (err) {
             console.error(`Error: Could not read ${agentInstructionsPath}`);
-            process.exit(1);
+            await exitAfterFlush(1);
           }
 
           console.log(`Please complete the following tasks:
@@ -471,11 +472,11 @@ See AGENTS.md for details about using MCPU to talk to MCP servers.
 
             if (!result.success) {
               console.error(result.message);
-              process.exit(1);
+              await exitAfterFlush(1);
             }
 
             console.log(result.message);
-            process.exit(0);
+            await exitAfterFlush(0);
           }
 
           // Execute migration
@@ -493,7 +494,7 @@ See AGENTS.md for details about using MCPU to talk to MCP servers.
               }
             }
 
-            process.exit(1);
+            await exitAfterFlush(1);
           }
 
           console.log(colors.green('✓') + ' ' + result.message);
@@ -539,7 +540,7 @@ See AGENTS.md for details about using MCPU to talk to MCP servers.
               }
             }
           }
-          process.exit(0);
+          await exitAfterFlush(0);
         },
       },
     },
