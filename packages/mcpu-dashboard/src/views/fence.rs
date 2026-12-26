@@ -1,16 +1,19 @@
-//! Fences sample code that tool docs leave bare, so Markdown keeps its lines and colors it.
+//! Readies tool docs for Markdown: fences sample code they leave bare, so it keeps its lines
+//! and colors, and escapes `<` in prose, so `<account name>` is not dropped as HTML.
+
+use std::borrow::Cow;
 
 /// Lines that start a declaration or statement.
 const KEYWORDS: &[&str] =
     &["interface ", "declare ", "type ", "const ", "let ", "var ", "function ", "async ", "await ", "return ", "export ", "import ", "class ", "enum "];
 
-/// Wraps runs of bare code blocks (split on blank lines) in fences tagged `json` or `ts`.
-/// Existing fences, prose, lists and headings stay as they are; a doc with no bare code
-/// comes back unchanged.
-pub fn fence_bare_code(doc: &str) -> String {
+/// Wraps runs of bare code blocks (split on blank lines) in fences tagged `json` or `ts`, and
+/// escapes `<` in prose. Existing fences, lists and headings keep their shape; a doc with
+/// nothing to change comes back as is.
+pub fn prep_doc(doc: &str) -> String {
     let lines: Vec<&str> = doc.lines().collect();
     let mut out = String::with_capacity(doc.len() + 64);
-    let mut fenced = false;
+    let mut changed = false;
     let mut run: Vec<&str> = Vec::new(); // code lines waiting for their fence
     let mut blanks: Vec<&str> = Vec::new(); // blank lines after the run: inside it if code follows
     let mut i = 0;
@@ -23,7 +26,7 @@ pub fn fence_bare_code(doc: &str) -> String {
         }
         // An existing fence: copy it through to its closing line.
         if let Some((ch, n)) = fence_open(line) {
-            fenced |= flush(&mut run, &mut out);
+            changed |= flush(&mut run, &mut out);
             blanks.drain(..).chain([line]).for_each(|l| push(&mut out, l));
             i += 1;
             while i < lines.len() {
@@ -48,17 +51,55 @@ pub fn fence_bare_code(doc: &str) -> String {
             run.append(&mut blanks);
         } else {
             // Prose ends the run; a prose lead-in gets a blank line before its fence.
-            fenced |= flush(&mut run, &mut out);
-            blanks.drain(..).chain(block[..split].iter().copied()).for_each(|l| push(&mut out, l));
+            changed |= flush(&mut run, &mut out);
+            blanks.drain(..).for_each(|l| push(&mut out, l));
+            // An indented Markdown code block is code: no escapes.
+            let indented = at.is_none() && block.iter().all(|l| indent(l) >= 4);
+            for l in &block[..split] {
+                let l = if indented { Cow::Borrowed(*l) } else { escape_lt(l) };
+                changed |= matches!(l, Cow::Owned(_));
+                push(&mut out, &l);
+            }
             if at.is_some() {
                 push(&mut out, "");
             }
         }
         run.extend_from_slice(&block[split..]);
     }
-    fenced |= flush(&mut run, &mut out);
+    changed |= flush(&mut run, &mut out);
     blanks.into_iter().for_each(|l| push(&mut out, l));
-    if fenced { out } else { doc.to_owned() }
+    if changed { out } else { doc.to_owned() }
+}
+
+/// Escapes `<` outside inline code spans, so Markdown shows it rather than drop it as HTML.
+/// Autolinks (`<https://...>`, `<mailto:...>`) stay.
+fn escape_lt(line: &str) -> Cow<'_, str> {
+    if !line.contains('<') {
+        return Cow::Borrowed(line);
+    }
+    let mut s = String::with_capacity(line.len() + 8);
+    let mut rest = line;
+    let mut span = 0; // backticks that opened the current code span
+    while let Some(c) = rest.chars().next() {
+        if c == '`' {
+            let n = rest.len() - rest.trim_start_matches('`').len();
+            if span == n {
+                span = 0;
+            } else if span == 0 && rest[n..].contains(&"`".repeat(n)) {
+                span = n;
+            }
+            s.push_str(&rest[..n]);
+            rest = &rest[n..];
+            continue;
+        }
+        let link = ["http://", "https://", "mailto:"].iter().any(|p| rest[1..].starts_with(p));
+        if c == '<' && span == 0 && !link && !s.ends_with('\\') {
+            s.push('\\');
+        }
+        s.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    if s.len() == line.len() { Cow::Borrowed(line) } else { Cow::Owned(s) }
 }
 
 fn push(out: &mut String, line: &str) {
@@ -164,7 +205,7 @@ fn is_json(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::fence_bare_code;
+    use super::prep_doc;
 
     fn cf(name: &str) -> String {
         let docs: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/cf-docs.json")).unwrap();
@@ -197,7 +238,7 @@ mod tests {
 
     #[test]
     fn cloudflare_search_fences_types_and_examples() {
-        let out = fence_bare_code(&cf("search"));
+        let out = prep_doc(&cf("search"));
         let f = fences(&out);
         assert_eq!(f.len(), 2, "{out}");
         assert!(f.iter().all(|(lang, _)| lang == "ts"));
@@ -212,7 +253,7 @@ mod tests {
 
     #[test]
     fn cloudflare_execute_fences_declarations_and_example() {
-        let out = fence_bare_code(&cf("execute"));
+        let out = prep_doc(&cf("execute"));
         let f = fences(&out);
         assert_eq!(f.len(), 2, "{out}");
         assert!(f.iter().all(|(lang, _)| lang == "ts"));
@@ -237,19 +278,31 @@ mod tests {
             "Products: a, b, c... (3 total)",
         ];
         for d in docs {
-            assert_eq!(fence_bare_code(d), d);
+            assert_eq!(prep_doc(d), d);
         }
     }
 
     #[test]
+    fn lt_in_prose_is_escaped_but_not_in_code_or_autolinks() {
+        assert_eq!(prep_doc("GET /accounts?name=<exact name> finds one."), "GET /accounts?name=\\<exact name> finds one.\n");
+        assert_eq!(prep_doc("Use `Array<T>` or ``a<b``, see <https://x.dev> or <mailto:a@b.c>."), "Use `Array<T>` or ``a<b``, see <https://x.dev> or <mailto:a@b.c>.");
+        assert_eq!(prep_doc("Already \\<escaped>."), "Already \\<escaped>.");
+        assert_eq!(prep_doc("Example:\n\n    if (a < b) {}"), "Example:\n\n    if (a < b) {}");
+        assert_eq!(prep_doc("Lone ` tick then <x>."), "Lone ` tick then \\<x>.\n");
+        let out = prep_doc(&cf("execute"));
+        assert!(out.contains("headers: { Authorization: \"Bearer \\<upload JWT>\" }."), "prose escaped");
+        assert!(out.contains("request<T = CloudflareEnvelope>(options"), "code untouched");
+    }
+
+    #[test]
     fn bare_json_gets_json() {
-        let out = fence_bare_code("Body:\n\n{\n  \"rate_plan\": { \"id\": \"r2_paid\" }\n}\n\nThen call it.");
+        let out = prep_doc("Body:\n\n{\n  \"rate_plan\": { \"id\": \"r2_paid\" }\n}\n\nThen call it.");
         assert_eq!(out, "Body:\n\n```json\n{\n  \"rate_plan\": { \"id\": \"r2_paid\" }\n}\n```\n\nThen call it.\n");
     }
 
     #[test]
     fn backticks_in_code_get_a_longer_fence() {
-        let out = fence_bare_code("const s = `a`;\nconst t = ```;");
+        let out = prep_doc("const s = `a`;\nconst t = ```;");
         assert!(out.starts_with("````ts\n") && out.ends_with("\n````\n"), "{out}");
     }
 }
