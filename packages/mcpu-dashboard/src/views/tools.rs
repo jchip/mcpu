@@ -4,7 +4,7 @@ use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextAreaMetrics, TextInput};
 
-use super::fence::prep_doc;
+use super::fence::{doc_preview, prep_doc};
 use super::{choice, hint, load_error, mono, muted};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
@@ -106,7 +106,21 @@ fn detail(s: &State, k: &Kit) -> El {
     };
     p = p.child(text(tool.name.clone()).font(k.ty.body_medium).color(c.text_base));
     if let Some(desc) = &tool.description {
-        p = p.child(doc(k, "tool-doc", desc, k.ty.ui, c.text_muted));
+        // Long docs start collapsed so the form stays in view.
+        let full = prep_doc(desc);
+        match doc_preview(&full) {
+            None => p = p.child(doc(k, "tool-doc", &full, k.ty.ui, c.text_muted)),
+            Some(preview) => {
+                let shown = if s.doc_open { &full } else { &preview };
+                let toggle = Button::new(if s.doc_open { "Show less" } else { "Show more" })
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(|s: &mut State| s.doc_open = !s.doc_open)
+                    .build(k)
+                    .key("doc-toggle");
+                p = p.child(doc(k, "tool-doc", shown, k.ty.ui, c.text_muted)).child(row().child(toggle));
+            }
+        }
     }
     p = p.child(form_view(s, k, tool, form));
 

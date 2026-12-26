@@ -194,6 +194,33 @@ fn fence_open(line: &str) -> Option<(char, usize)> {
     (n >= 3).then_some((ch, n))
 }
 
+/// Docs longer than this many lines start collapsed.
+pub const PREVIEW_LINES: usize = 12;
+
+/// The collapsed start of a long doc (as [`prep_doc`] returns it): up to the first code
+/// block or [`PREVIEW_LINES`] lines, whichever comes first. `None` for a short doc.
+pub fn doc_preview(doc: &str) -> Option<String> {
+    let lines: Vec<&str> = doc.lines().collect();
+    if lines.len() <= PREVIEW_LINES {
+        return None;
+    }
+    // A doc that opens with code still shows its first lines.
+    let cut = lines.iter().position(|l| fence_open(l).is_some()).filter(|&i| i > 0).map_or(PREVIEW_LINES, |i| i.min(PREVIEW_LINES));
+    let mut open: Option<(char, usize)> = None;
+    for l in &lines[..cut] {
+        match open {
+            None => open = fence_open(l),
+            Some((ch, n)) if l.trim().len() >= n && l.trim().chars().all(|c| c == ch) => open = None,
+            Some(_) => {}
+        }
+    }
+    let mut out = lines[..cut].join("\n").trim_end().to_owned();
+    if let Some((ch, n)) = open {
+        out = format!("{out}\n{}", ch.to_string().repeat(n));
+    }
+    Some(out)
+}
+
 fn longest_tick_run(s: &str) -> usize {
     s.split(|c| c != '`').map(str::len).max().unwrap_or(0)
 }
@@ -205,7 +232,29 @@ fn is_json(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::prep_doc;
+    use super::{PREVIEW_LINES, doc_preview, prep_doc};
+
+    #[test]
+    fn long_docs_preview_up_to_the_first_code_block_or_12_lines() {
+        let short = "# Title\n\nOne line.\n\n```sh\necho hi\n```";
+        assert_eq!(doc_preview(short), None, "short: shown in full");
+
+        let prose: Vec<String> = (1..=20).map(|i| format!("Line {i}.")).collect();
+        let long = prose.join("\n");
+        assert_eq!(doc_preview(&long).unwrap().lines().count(), PREVIEW_LINES);
+
+        let with_code = format!("Intro.\n\n```ts\nlet a = 1;\n```\n{long}");
+        assert_eq!(doc_preview(&with_code).as_deref(), Some("Intro."), "stops before the first code block");
+
+        // A doc that opens with code shows the first lines, with the fence closed.
+        let code_first = format!("~~~~\n{long}\n~~~~");
+        let p = doc_preview(&code_first).unwrap();
+        assert!(p.starts_with("~~~~\nLine 1.") && p.ends_with("\n~~~~"), "{p}");
+
+        let cf_search = prep_doc(&cf("search"));
+        let p = doc_preview(&cf_search).unwrap();
+        assert!(p.len() < cf_search.len() && !p.contains("```"), "{p}");
+    }
 
     fn cf(name: &str) -> String {
         let docs: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/cf-docs.json")).unwrap();

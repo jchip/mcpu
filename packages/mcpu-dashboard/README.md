@@ -78,6 +78,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - `mcpu` comes from `PATH` unless Settings names another program.
 - Listing and calls time out after 120 s by default (Settings, `toolTimeoutSecs`) and have **Cancel**. mcpu runs in its own process group. On timeout or cancel the group gets SIGTERM, then SIGKILL after 2 s, so the stdio servers mcpu started stop too.
 - The form covers string, number, integer, boolean and enum properties. Other schemas fall back to a JSON textarea.
+- A tool doc over 12 lines starts collapsed to its start (up to the first code block or 12 lines), with **Show more** / **Show less**, so the form stays in view.
 - http(s) links in tool and parameter docs open in the default browser (`MCPU_DASHBOARD_BROWSER` overrides it, as for login). Other link schemes show as plain text.
 - String fields are multi-line: Return adds a line and the box grows to 12 lines. The value goes to the CLI as one JSON string, `\n` included. The JSON box is monospace.
 - Run checks required parameters in both modes: absent, `null` and blank strings count as missing. **Use form** carries JSON edits back into the fields; JSON the fields cannot hold (invalid, unknown keys, nested values) stays in JSON mode with the reason.

@@ -152,6 +152,8 @@ pub struct State {
     tools_gen: u64,
     pub tool: Option<usize>,
     pub form: Option<Form>,
+    /// Show the whole tool doc, not its collapsed start.
+    pub doc_open: bool,
     pub running: bool,
     pub result: Option<Result<String, Fail>>,
     /// Cancels the tool listing or call in flight.
@@ -209,6 +211,7 @@ impl State {
             tools_gen: 0,
             tool: None,
             form: None,
+            doc_open: false,
             running: false,
             result: None,
             run_cancel: None,
@@ -722,6 +725,7 @@ impl State {
         let Some(tool) = tools.get(index) else { return };
         self.form = Some(Form::from_schema(&tool.input_schema));
         self.tool = Some(index);
+        self.doc_open = false;
         self.result = None;
     }
 

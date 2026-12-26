@@ -502,3 +502,24 @@ fn doc_links_open_in_the_browser_only_for_http() {
     rt.state.open_link("javascript:alert(1)");
     assert_eq!(opened.lock().unwrap().len(), 1, "only http(s)");
 }
+
+#[test]
+fn long_tool_docs_collapse_with_a_toggle() {
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Tools);
+    s.refresh_tools("internal-api".into());
+    s.select_tool(0);
+    let mut rt = Runtime::new(s, super::view, (1180.0, 3000.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    assert!(rt.find("doc-toggle").is_some(), "long doc: Show more");
+    let collapsed = rt.presented("tool-doc").expect("doc").0[3];
+    press(&mut rt, "doc-toggle");
+    assert!(rt.state.doc_open);
+    assert!(rt.presented("tool-doc").expect("doc").0[3] > collapsed, "shows the whole doc");
+    press(&mut rt, "doc-toggle");
+    assert!(!rt.state.doc_open);
+    press(&mut rt, "tool-search");
+    press(&mut rt, "tool-server-linear");
+    press(&mut rt, "tool-list_issues");
+    assert!(rt.find("doc-toggle").is_none(), "short doc: no toggle");
+}
