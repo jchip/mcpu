@@ -79,4 +79,13 @@ describe('mcpu call', () => {
       expect(echo('--restart', '--text=a')).toEqual({ text: 'a' });
     });
   });
+
+  describe('tool errors', () => {
+    it('prints the error message without a stack trace', () => {
+      const result = run(['echo', 'fail']);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim()).toBe('Error: something went wrong');
+      expect(result.stdout).toBe('');
+    });
+  });
 });

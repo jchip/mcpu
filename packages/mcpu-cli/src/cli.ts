@@ -12,6 +12,7 @@ import { executeSetup, createMigrationPlan, quotePath } from './commands/setup.t
 import { formatMcpResponse } from './formatters.ts';
 import type { CommandResult } from './types/result.ts';
 import { exitAfterFlush } from './utils/exit.ts';
+import { getErrorMessage } from './utils/error.ts';
 
 /**
  * Format raw result from call commands for CLI output
@@ -22,9 +23,16 @@ function formatRawResult(result: CommandResult): CommandResult {
   }
 
   const { result: mcpResult } = result.meta.rawResult;
-  const output = formatMcpResponse(mcpResult);
-
   const { rawResult, ...restMeta } = result.meta;
+
+  let output: string;
+  try {
+    output = formatMcpResponse(mcpResult);
+  } catch (error) {
+    // A tool result with isError lands here; report it as a plain error.
+    return { success: false, error: `Error: ${getErrorMessage(error)}`, exitCode: 1 };
+  }
+
   return {
     ...result,
     output,
