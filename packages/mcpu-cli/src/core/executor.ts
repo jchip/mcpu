@@ -1941,6 +1941,15 @@ async function executeAuthCommand(
   }
 }
 
+/** Leading scopes that fit in about 40 chars, then a count of the rest. Always keeps the first. */
+function shortScope(scope: string): string {
+  const scopes = scope.split(/\s+/).filter(Boolean);
+  let shown = 1;
+  while (shown < scopes.length && scopes.slice(0, shown + 1).join(' ').length <= 40) shown++;
+  const rest = scopes.length - shown;
+  return rest > 0 ? `${scopes.slice(0, shown).join(' ')} … (+${rest} more)` : scopes.join(' ');
+}
+
 function formatAuthTable(items: AuthStatus[]): string {
   if (items.length === 0) {
     return 'No HTTP MCP servers configured.';
@@ -1950,7 +1959,7 @@ function formatAuthTable(items: AuthStatus[]): string {
     item.server,
     item.loggedIn ? 'logged in' : '-',
     item.expiresAt ?? '-',
-    item.scope ?? '-',
+    item.scope ? shortScope(item.scope) : '-',
     item.url,
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map(r => r[i].length)));

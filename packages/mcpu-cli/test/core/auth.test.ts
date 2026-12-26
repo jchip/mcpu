@@ -164,6 +164,24 @@ describe('executeCommand auth', () => {
         expiresAt: '2026-01-01T00:01:00.000Z',
       }]);
     });
+
+    it('keeps a long scope short in the table and whole in JSON', async () => {
+      const scope = Array.from({ length: 44 }, (_, i) => `read:confluence-scope-${i}`).join(' ');
+      mocks.listOAuthMetadata.mockResolvedValue({
+        'remote@https://mcp.example.test/mcp': {
+          server: 'remote', serverUrl: 'https://mcp.example.test/mcp', loggedIn: true, scope,
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      });
+      const table = await executeCommand('auth', { list: true }, { config: configPath, cwd: testDir });
+      const row = table.output!.split('\n')[1];
+      expect(row.length).toBeLessThan(150);
+      expect(row).toContain('read:confluence-scope-0');
+      expect(row).toMatch(/\(\+\d+ more\)/);
+
+      const json = await executeCommand('auth', { list: true }, { config: configPath, cwd: testDir, json: true });
+      expect(JSON.parse(json.output!)[0].scope).toBe(scope);
+    });
   });
 
   describe('--logout', () => {
