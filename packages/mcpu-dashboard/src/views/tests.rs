@@ -139,3 +139,18 @@ fn tool_runs_show_cancel_and_stopped_results() {
     let rt = runtime(s);
     assert!(rt.find("cancel-list").is_some(), "listing can be cancelled");
 }
+
+#[test]
+fn tool_docs_render_as_markdown_and_json_results_show() {
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Tools);
+    s.refresh_tools("linear".to_owned());
+    s.select_tool(0);
+    s.form.as_mut().expect("form").fields[0].edit = rune::TextEdit::new("ENG");
+    s.execute();
+    let rt = runtime(s);
+    for key in ["tool-doc", "field-doc-team", "result", "schema"] {
+        assert!(rt.find(key).is_some(), "no {key}");
+    }
+    assert!(rt.state.result.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|t| t.starts_with("{\n"))));
+}

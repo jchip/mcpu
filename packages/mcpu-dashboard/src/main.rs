@@ -111,6 +111,13 @@ const SCENES: &[Scene] = &[
         let _ = s.limit();
     }),
     ("tools-json", |s| tool_scene(s, "filesystem", 1)),
+    ("tools-markdown", |s| {
+        tool_scene(s, "linear", 0);
+        if let Some(form) = &mut s.form {
+            form.fields[0].edit = rune::TextEdit::new("ENG");
+        }
+        s.execute();
+    }),
     ("tools-error", |s| {
         fixtures(s, Tab::Tools);
         s.refresh_tools("github".to_owned());

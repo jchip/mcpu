@@ -1,7 +1,8 @@
 //! Tool browser: pick a server and a tool, fill a form generated from its schema, run it.
 
-use rune::{Color, El, ScrollSpec, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, TextArea, TextInput};
+use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
+use rune_kit::syntax::{Highlighter, SyntaxTheme};
+use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
 
 use super::{choice, hint, load_error, mono, muted};
 use crate::cli::{Fail, Tool};
@@ -104,7 +105,7 @@ fn detail(s: &State, k: &Kit) -> El {
     };
     p = p.child(text(tool.name.clone()).font(k.ty.body_medium).color(c.text_base));
     if let Some(desc) = &tool.description {
-        p = p.child(text(desc.clone()).font(k.ty.ui).color(c.text_muted).wrap());
+        p = p.child(doc(k, "tool-doc", desc, k.ty.ui, c.text_muted));
     }
     p = p.child(form_view(s, k, tool, form));
 
@@ -139,9 +140,9 @@ fn detail(s: &State, k: &Kit) -> El {
     match &s.result {
         None => {}
         Some(Err(fail)) => p = p.child(fail_callout(k, "Run failed", fail).key("result-error")),
-        Some(Ok(output)) => p = p.child(hint(k, "RESULT")).child(code_box(k, "result", output.clone())),
+        Some(Ok(output)) => p = p.child(hint(k, "RESULT")).child(code_box(k, "result", output.clone(), is_json(output))),
     }
-    p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default()))
+    p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default(), true))
 }
 
 /// Cancel for the listing or call in flight; disabled once pressed.
@@ -168,8 +169,28 @@ fn fail_callout(k: &Kit, title: &str, fail: &Fail) -> El {
     }
 }
 
-fn code_box(k: &Kit, key: &str, body: String) -> El {
-    col().key(key.to_owned()).w_full().padding(10.0).radius(k.radius.md).fill(k.c.layer_02).child(mono(k, body))
+/// Monospace text in a box; JSON gets syntax colors.
+fn code_box(k: &Kit, key: &str, body: String, json: bool) -> El {
+    let spans = json.then(|| Highlighter::builtin().shared_spans(Some("json"), &body, &SyntaxTheme::from_kit(k), 0));
+    let mut t = mono(k, body);
+    if let Some(spans) = spans {
+        t = t.spans_shared(spans);
+    }
+    col().key(key.to_owned()).w_full().padding(10.0).radius(k.radius.md).fill(k.c.layer_02).child(t)
+}
+
+/// Whether a result is a JSON object or array. `cli::result_text` pretty-prints those,
+/// so the cheap bracket check skips the parse for most plain text.
+fn is_json(s: &str) -> bool {
+    let t = s.trim();
+    let wrapped = (t.starts_with('{') && t.ends_with('}')) || (t.starts_with('[') && t.ends_with(']'));
+    wrapped && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
+}
+
+/// Tool and parameter docs are usually Markdown.
+fn doc(k: &Kit, key: &str, src: &str, font: TextStyle, color: Color) -> El {
+    let style = MarkdownStyle::from_kit(k).body_font(font).text(color).paragraph_margin(0.0, 6.0).code_block(k.c.layer_02, k.c.border_muted);
+    Markdown::new(src).key(key.to_owned()).render(&style)
 }
 
 fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
@@ -213,7 +234,7 @@ fn field_view(k: &Kit, i: usize, f: &Field) -> El {
         .child(text(if f.required { format!("{kind} · required") } else { kind.to_owned() }).font(k.ty.small).color(c.text_faint));
     let mut col = col().key(format!("field-{}", f.name)).w_full().gap(4.0).child(label);
     if let Some(desc) = &f.description {
-        col = col.child(hint(k, desc.clone()));
+        col = col.child(doc(k, &format!("field-doc-{}", f.name), desc, k.ty.small, c.text_faint));
     }
     let input = match &f.kind {
         FieldKind::Text | FieldKind::Number | FieldKind::Integer => TextInput::new(&f.edit)
@@ -249,4 +270,19 @@ fn field_view(k: &Kit, i: usize, f: &Field) -> El {
         }
     };
     col.child(input).child(el())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_json;
+
+    #[test]
+    fn only_json_objects_and_arrays_get_json_colors() {
+        assert!(is_json("{\n  \"a\": 1\n}"));
+        assert!(is_json("[1, 2]\n"));
+        assert!(!is_json("hello from /tmp/notes.txt"));
+        assert!(!is_json("{ not json }"));
+        assert!(!is_json("[INFO] started [ok]"));
+        assert!(!is_json("42"));
+    }
 }

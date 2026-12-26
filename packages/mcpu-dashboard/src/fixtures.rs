@@ -106,6 +106,21 @@ pub fn settings(paths: &Paths) -> Settings {
     Settings { scan_folders: vec![paths.home.join("dev")], recent: vec![Target::File(paths.home.join("work/mcpu-ci.json"))], ..Settings::default() }
 }
 
+/// A Markdown tool doc, as servers write them.
+const LIST_ISSUES_DOC: &str = "## List issues
+
+Lists issues in a team, newest first.
+
+- Filter by `team` key
+- Use **limit** to cap the count
+
+```json
+{ \"team\": \"ENG\", \"limit\": 5 }
+```";
+
+/// What `mcpu call linear list_issues` prints: JSON.
+const ISSUES_OUTPUT: &str = r#"{"issues":[{"id":"ENG-12","title":"Fix login","done":false,"points":3},{"id":"ENG-9","title":"Docs","done":true,"points":null}]}"#;
+
 /// Plays `mcpu info` and `mcpu call` for the fixture servers.
 pub struct FakeCli;
 
@@ -140,6 +155,18 @@ fn tools_json(server: &str) -> serde_json::Value {
                 }
             }
         ]),
+        "linear" => json!([{
+            "name": "list_issues",
+            "description": LIST_ISSUES_DOC,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "team": { "type": "string", "description": "Team key, such as `ENG`" },
+                    "limit": { "type": "integer", "description": "At most **50**" }
+                },
+                "required": ["team"]
+            }
+        }]),
         _ => json!({ "name": "ping", "description": "Check the server answers.", "inputSchema": { "type": "object" } }),
     }
 }
@@ -151,7 +178,11 @@ impl Runner for FakeCli {
         if server == "github" {
             return Ok(Output { ok: false, stdout: String::new(), stderr: "Server \"github\" failed to start: spawn github-mcp-server ENOENT\n".into() });
         }
-        let stdout = if args[cmd] == "info" { tools_json(server).to_string() } else { format!("{CALL_OUTPUT}\n") };
+        let stdout = match (args[cmd].as_str(), server) {
+            ("info", _) => tools_json(server).to_string(),
+            (_, "linear") => format!("{ISSUES_OUTPUT}\n"),
+            _ => format!("{CALL_OUTPUT}\n"),
+        };
         Ok(Output { ok: true, stdout, stderr: String::new() })
     }
 }
