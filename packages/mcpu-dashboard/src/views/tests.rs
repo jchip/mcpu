@@ -446,3 +446,33 @@ fn auto_refresh_switches_per_login_and_in_settings() {
     press(&mut rt, "auto-refresh-default");
     assert!(!rt.state.settings.auto_refresh());
 }
+
+/// Focuses a field by pressing it, then types `text`; `\n` is the Return key.
+fn type_into(rt: &mut Runtime<State>, key: &str, text: &str) {
+    use rune::{Key, KeyEvent, Mods};
+    press(rt, key);
+    for line in text.split_inclusive('\n') {
+        let (body, enter) = line.strip_suffix('\n').map_or((line, false), |b| (b, true));
+        if !body.is_empty() {
+            rt.key(KeyEvent { key: Key::Text(body.into()), mods: Mods::default() });
+        }
+        if enter {
+            rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        }
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+#[test]
+fn string_fields_take_multi_line_text_and_send_it_as_one_json_string() {
+    let (mut rt, runs) = flat_form();
+    set(&mut rt, "cloudId", "acme");
+    set(&mut rt, "issueIdOrKey", "EXP-3");
+    type_into(&mut rt, "input-description", "## Notes\n\n- one\n");
+    let field = rt.state.form.as_ref().unwrap().fields.iter().find(|f| f.name == "description").unwrap();
+    assert_eq!(field.edit.text, "## Notes\n\n- one\n", "Return adds a line");
+    press(&mut rt, "run");
+    let args = last_call(&runs);
+    assert!(args.iter().any(|a| a == r###"--description:object="## Notes\n\n- one\n""###), "{args:?}");
+    assert_eq!(cli_params(&args)["description"], json!("## Notes\n\n- one\n"));
+}

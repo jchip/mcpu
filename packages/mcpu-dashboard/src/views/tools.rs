@@ -2,7 +2,7 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
-use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextAreaMetrics, TextInput};
 
 use super::fence::prep_doc;
 use super::{choice, hint, load_error, mono, muted};
@@ -203,13 +203,17 @@ fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
         if let Some(note) = &form.note {
             out = out.child(Callout::warning().title("Still editing as JSON").description(note.clone()).build(k).key("json-note"));
         }
+        // Monospace, like the schema box below it.
+        let mut mono_kit = k.clone();
+        mono_kit.metrics.text_area = Some(TextAreaMetrics { style: k.ty.mono, ..TextAreaMetrics::kit(k) });
         return out.child(
             TextArea::new(&form.json)
                 .label("Parameters (JSON)")
                 .rows(6)
+                .width(None)
                 .return_inserts_newline(true)
                 .on_edit_opt(|s: &mut State| s.form.as_mut().map(|f| &mut f.json))
-                .build(k)
+                .build(&mono_kit)
                 .key("params-json"),
         );
     }
@@ -241,7 +245,18 @@ fn field_view(k: &Kit, i: usize, f: &Field) -> El {
         col = col.child(doc(k, &format!("field-doc-{}", f.name), desc, k.ty.small, c.text_faint));
     }
     let input = match &f.kind {
-        FieldKind::Text | FieldKind::Number | FieldKind::Integer => TextInput::new(&f.edit)
+        // Strings may be Markdown bodies: Return adds a line, and the box grows with them.
+        FieldKind::Text => TextArea::new(&f.edit)
+            .label(f.name.clone())
+            .placeholder(kind)
+            .auto_grow(1, 12)
+            .width(None)
+            .return_inserts_newline(true)
+            .indent_with_tab(false)
+            .on_edit_opt(move |s: &mut State| s.form.as_mut().and_then(|f| f.fields.get_mut(i)).map(|f| &mut f.edit))
+            .build(k)
+            .key(format!("input-{}", f.name)),
+        FieldKind::Number | FieldKind::Integer => TextInput::new(&f.edit)
             .label(f.name.clone())
             .placeholder(kind)
             .on_edit_opt(move |s: &mut State| s.form.as_mut().and_then(|f| f.fields.get_mut(i)).map(|f| &mut f.edit))

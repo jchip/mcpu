@@ -135,6 +135,12 @@ const SCENES: &[Scene] = &[
             form.json = rune::TextEdit::new(fixtures::JIRA_PARAMS);
         }
     }),
+    ("tools-multiline", |s| {
+        tool_scene(s, "linear", 0);
+        if let Some(form) = &mut s.form {
+            form.fields[0].edit = rune::TextEdit::new("## Notes\n\n- one\n- two");
+        }
+    }),
     ("tools-jira-missing", |s| {
         tool_scene(s, "atlassian", 0);
         s.execute();
