@@ -503,10 +503,17 @@ mcpu call --json chroma chroma_list_collections
 mcpu call --yaml chroma chroma_list_collections
 mcpu call --raw chroma chroma_list_collections
 
-# Pass tool arguments
+# Pass tool arguments: --key=value, --key value, or a bare --flag (true)
 mcpu call filesystem read_file --path=/etc/hosts
+mcpu call filesystem read_file --path /etc/hosts
+mcpu call server tool --count:number=5 --items:object='["a","b"]'
 mcpu call filesystem read_file --stdin <<< '{"path": "/etc/hosts"}'
 ```
+
+**Tool arguments:**
+
+- A value is sent exactly as typed, unless the tool schema or a `:type` suffix (`number`, `integer`, `boolean`, `array`, `object`) says to convert it.
+- A key is sent as typed. A dashed key like `--my-key` becomes `myKey` only when the schema has `myKey` and not `my-key`.
 
 **Response unwrapping:**
 

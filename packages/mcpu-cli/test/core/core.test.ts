@@ -131,6 +131,24 @@ describe('Core - coreExecute', () => {
       );
     });
 
+    it('should pass raw tool arg tokens and drop mcpu call options', async () => {
+      await coreExecute({
+        argv: ['call', '--stdin', 'server', 'tool', '--conn-id', 'c1', '--text', '007', '--restart', '--my-key=1'],
+      });
+
+      expect(executeCommand).toHaveBeenCalledWith(
+        'call',
+        expect.objectContaining({
+          server: 'server',
+          tool: 'tool',
+          args: ['--text', '007', '--my-key=1'],
+          connId: 'c1',
+          restart: true,
+        }),
+        expect.any(Object)
+      );
+    });
+
     it('should parse call command with --stdin flag', async () => {
       await coreExecute({
         argv: ['call', 'server', 'tool', '--stdin'],

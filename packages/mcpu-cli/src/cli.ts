@@ -573,6 +573,7 @@ nc.on('post-help', () => {
   console.log();
   console.log('  # Call a tool with arguments');
   console.log('  $ mcpu call filesystem read_file --path=/etc/hosts');
+  console.log('  $ mcpu call filesystem read_file --path /etc/hosts');
   console.log();
   console.log('  # Call a tool with YAML from stdin');
   console.log('  $ mcpu call filesystem read_file --stdin <<< \'path: /etc/hosts\'');

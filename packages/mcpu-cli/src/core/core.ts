@@ -203,6 +203,31 @@ function createParserCLI() {
 }
 
 /**
+ * Tool args are the raw tokens after `call <server> <tool>`, minus mcpu's own call options.
+ * nix-clap's parsed options coerce values and rename keys, so they are not used here.
+ */
+function getToolArgTokens(tokens: string[]): string[] {
+  const result: string[] = [];
+  let positionals = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const name = token.startsWith('--') ? token.slice(2).split('=')[0] : '';
+    if (name === 'stdin' || name === 'restart') continue;
+    if (name === 'conn-id' || name === 'connId') {
+      if (!token.includes('=')) i++;
+      continue;
+    }
+    // The first two positionals are the server and tool names.
+    if (positionals < 2 && !token.startsWith('-')) {
+      positionals++;
+      continue;
+    }
+    result.push(token);
+  }
+  return result;
+}
+
+/**
  * Core execution - parse and execute command
  */
 export async function coreExecute(options: CoreExecutionOptions): Promise<CommandResult> {
@@ -237,9 +262,11 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
 
     // Get command name from argv - first non-option argument
     let commandName: string | null = null;
-    for (const arg of argv) {
+    let commandIndex = -1;
+    for (const [i, arg] of argv.entries()) {
       if (!arg.startsWith('-')) {
         commandName = arg;
+        commandIndex = i;
         break;
       }
     }
@@ -330,20 +357,10 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
       }
 
       case 'call': {
-        // Collect all arguments
-        const allArgs: string[] = (args.args as string[] | undefined) || [];
-
-        // Add unknown options as --key=value arguments (exclude known options)
-        for (const [key, value] of Object.entries(localOpts)) {
-          if (key !== 'stdin' && key !== 'restart' && key !== 'connId' && value !== undefined) {
-            allArgs.push(`--${key}=${value}`);
-          }
-        }
-
         return await executeCommand('call', {
           server: args.server as string,
           tool: args.tool as string,
-          args: allArgs,
+          args: getToolArgTokens(argv.slice(commandIndex + 1)),
           stdinData: params ? JSON.stringify(params) : undefined,
           restart: localOpts.restart as boolean | undefined,
           connId: localOpts.connId as string | undefined,

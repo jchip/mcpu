@@ -908,32 +908,57 @@ export async function executeInfoCommand(
 }
 
 /**
- * Parse CLI arguments into tool parameters
+ * Schema type of a property; for a type list or anyOf/oneOf, the first non-null type.
+ */
+function getSchemaType(propSchema: any): string | undefined {
+  if (!propSchema) return undefined;
+  const types = Array.isArray(propSchema.type)
+    ? propSchema.type
+    : propSchema.type
+      ? [propSchema.type]
+      : (propSchema.anyOf || propSchema.oneOf || []).map((s: any) => s?.type);
+  return types.find((t: unknown) => typeof t === 'string' && t !== 'null');
+}
+
+/**
+ * Parse CLI arguments into tool parameters.
+ * Accepts --key=value, --key value, and a bare --key (true), with an optional :type suffix.
  */
 function parseArgs(args: string[], schema?: any): Record<string, any> {
   const result: Record<string, any> = {};
   const properties = schema?.properties || {};
 
-  for (const arg of args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
     if (!arg.startsWith('--')) continue;
 
     // s flag: a value may span lines (Markdown bodies, code).
-    const match = arg.match(/^--([^=:]+)(?::([^=]+))?=(.+)$/s);
+    const match = arg.match(/^--([^=:]+)(?::([^=]+))?(?:=(.*))?$/s);
     if (!match) continue;
 
-    const [, key, explicitType, value] = match;
-    const propSchema = properties[key];
-
-    let type = explicitType;
-    if (!type && propSchema) {
-      type = propSchema.type;
+    let [, key, explicitType, value] = match;
+    if (value === undefined && i + 1 < args.length && !args[i + 1].startsWith('--')) {
+      value = args[++i];
     }
+
+    // Send the key as typed, or its camelCase form when only that is in the schema.
+    if (!(key in properties)) {
+      const camel = key.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
+      if (camel in properties) key = camel;
+    }
+
+    if (value === undefined) {
+      result[key] = true;
+      continue;
+    }
+
+    const type = explicitType || getSchemaType(properties[key]);
 
     let convertedValue: any = value;
 
     if (type === 'number' || type === 'integer') {
       convertedValue = Number(value);
-      if (isNaN(convertedValue)) {
+      if (value.trim() === '' || isNaN(convertedValue)) {
         throw new Error(`Invalid number value for ${key}: ${value}`);
       }
     } else if (type === 'boolean') {
