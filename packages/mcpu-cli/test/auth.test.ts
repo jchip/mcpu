@@ -96,6 +96,21 @@ describe('auth status', () => {
       expect(item.loggedIn).toBe(true);
     });
 
+    it('also lists logged-in entries saved under a URL no longer in config, marked stale', async () => {
+      await saveOAuthData('remote', { serverUrl: 'https://old.test/mcp', tokens });
+      await saveOAuthData('remote', { serverUrl: 'https://older.test/mcp' });
+      await saveOAuthData('unconfigured', { serverUrl: 'https://x.test/mcp', tokens });
+
+      const items = await getAuthStatus(configs);
+      expect(items.map(i => [i.server, i.url, i.stale])).toEqual([
+        ['remote', URL_A, undefined],
+        ['remote', 'https://old.test/mcp', true],
+        ['other', 'https://b.test/mcp', undefined],
+      ]);
+      expect(items[1].loggedIn).toBe(true);
+      expect((await getAuthStatus(configs, 'remote')).map(i => i.url)).toEqual([URL_A, 'https://old.test/mcp']);
+    });
+
     it('filters to one server', async () => {
       const items = await getAuthStatus(configs, 'other');
       expect(items).toHaveLength(1);
@@ -151,8 +166,8 @@ describe('logout', () => {
     advertise({ revocation_endpoint_auth_methods_supported: ['client_secret_basic'] });
     await saveOAuthData('remote', { serverUrl: URL_A, tokens, clientInformation });
 
-    const result = await logout('remote', URL_A);
-    expect(result).toEqual({ server: 'remote', removed: true, revoked: true });
+    const result = await logout('remote');
+    expect(result).toEqual({ server: 'remote', removed: true, revoked: true, removedUrls: [URL_A] });
     expect(mocks.discoverOAuthServerInfo).toHaveBeenCalledWith(URL_A);
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
@@ -188,7 +203,7 @@ describe('logout', () => {
     fetchMock.mockRejectedValue(new Error('network down'));
     await saveOAuthData('remote', { serverUrl: URL_A, tokens, clientInformation });
 
-    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false });
+    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false, removedUrls: [URL_A] });
     await expectLoggedOut();
   });
 
@@ -196,7 +211,7 @@ describe('logout', () => {
     mocks.discoverOAuthServerInfo.mockRejectedValue(new Error('HTTP 500'));
     await saveOAuthData('remote', { serverUrl: URL_A, tokens, clientInformation });
 
-    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false });
+    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false, removedUrls: [URL_A] });
     await expectLoggedOut();
   });
 
@@ -207,22 +222,27 @@ describe('logout', () => {
     });
     await saveOAuthData('remote', { serverUrl: URL_A, tokens, clientInformation });
 
-    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false });
+    expect(await logout('remote')).toEqual({ server: 'remote', removed: true, revoked: false, removedUrls: [URL_A] });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('with a URL, clears only that entry for the server name', async () => {
+  it('clears every entry for the server name, whatever the URL', async () => {
     mocks.discoverOAuthServerInfo.mockRejectedValue(new Error('offline'));
     await saveOAuthData('remote', { serverUrl: URL_A, tokens, clientInformation });
-    await saveOAuthData('remote', { serverUrl: 'https://b.test/mcp', tokens });
+    await saveOAuthData('remote', { serverUrl: 'https://old.test/mcp', tokens });
+    await saveOAuthData('remote', { serverUrl: 'https://older.test/mcp' });
+    await saveOAuthData('other', { serverUrl: URL_A, tokens });
 
-    expect(await logout('remote', URL_A)).toMatchObject({ removed: true });
+    expect(await logout('remote')).toEqual({
+      server: 'remote', removed: true, revoked: false, removedUrls: [URL_A, 'https://old.test/mcp'],
+    });
     await expectLoggedOut();
-    expect((await loadOAuthData('remote', 'https://b.test/mcp'))?.tokens).toBeDefined();
+    expect((await loadOAuthData('remote', 'https://old.test/mcp'))?.tokens).toBeUndefined();
+    expect((await loadOAuthData('other', URL_A))?.tokens).toBeDefined();
   });
 
   it('reports nothing removed when there is no saved entry', async () => {
-    expect(await logout('missing')).toEqual({ server: 'missing', removed: false, revoked: false });
+    expect(await logout('missing')).toEqual({ server: 'missing', removed: false, revoked: false, removedUrls: [] });
     expect(mocks.discoverOAuthServerInfo).not.toHaveBeenCalled();
   });
 });

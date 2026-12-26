@@ -165,6 +165,20 @@ describe('executeCommand auth', () => {
       }]);
     });
 
+    it('marks a login saved under a URL no longer in config as stale', async () => {
+      mocks.listOAuthMetadata.mockResolvedValue({
+        'remote@https://old.example.test/mcp': {
+          server: 'remote', serverUrl: 'https://old.example.test/mcp', loggedIn: true,
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      });
+      const result = await executeCommand('auth', { list: true }, { config: configPath, cwd: testDir });
+      const lines = result.output!.split('\n');
+      expect(lines).toHaveLength(3);
+      expect(lines[1]).toMatch(/^remote\s+-\s/);
+      expect(lines[2]).toMatch(/^remote\s+logged in \(stale: URL not in config\)\s.*https:\/\/old\.example\.test\/mcp$/);
+    });
+
     it('keeps a long scope short in the table and whole in JSON', async () => {
       const scope = Array.from({ length: 44 }, (_, i) => `read:confluence-scope-${i}`).join(' ');
       mocks.listOAuthMetadata.mockResolvedValue({
@@ -185,23 +199,31 @@ describe('executeCommand auth', () => {
   });
 
   describe('--logout', () => {
-    it('reports revocation and removal', async () => {
-      mocks.logout.mockResolvedValue({ server: 'remote', removed: true, revoked: true });
+    it('reports revocation and every removed URL', async () => {
+      mocks.logout.mockResolvedValue({
+        server: 'remote', removed: true, revoked: true,
+        removedUrls: ['https://mcp.example.test/mcp', 'https://old.example.test/mcp'],
+      });
       const result = await executeCommand('auth', { server: 'remote', logout: true }, { config: configPath, cwd: testDir });
       expect(result.success).toBe(true);
-      expect(result.output).toBe('Logged out of "remote" (token revoked).');
-      expect(mocks.logout).toHaveBeenCalledWith('remote', 'https://mcp.example.test/mcp');
+      expect(result.output).toBe([
+        'Logged out of "remote" (token revoked). Removed credentials for:',
+        '  https://mcp.example.test/mcp',
+        '  https://old.example.test/mcp',
+      ].join('\n'));
+      expect(mocks.logout).toHaveBeenCalledWith('remote');
       expect(mocks.connect).not.toHaveBeenCalled();
     });
 
     it('logs out by name when the server is no longer configured', async () => {
-      mocks.logout.mockResolvedValue({ server: 'gone', removed: true, revoked: false });
-      await executeCommand('auth', { server: 'gone', logout: true }, { config: configPath, cwd: testDir });
-      expect(mocks.logout).toHaveBeenCalledWith('gone', undefined);
+      mocks.logout.mockResolvedValue({ server: 'gone', removed: true, revoked: false, removedUrls: ['https://gone.test/'] });
+      const result = await executeCommand('auth', { server: 'gone', logout: true }, { config: configPath, cwd: testDir });
+      expect(mocks.logout).toHaveBeenCalledWith('gone');
+      expect(result.output).toContain('https://gone.test/');
     });
 
     it('reports when nothing was saved', async () => {
-      mocks.logout.mockResolvedValue({ server: 'remote', removed: false, revoked: false });
+      mocks.logout.mockResolvedValue({ server: 'remote', removed: false, revoked: false, removedUrls: [] });
       const result = await executeCommand('auth', { server: 'remote', logout: true }, { config: configPath, cwd: testDir });
       expect(result.success).toBe(true);
       expect(result.output).toContain('No saved OAuth credentials');

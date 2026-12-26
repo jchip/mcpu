@@ -746,8 +746,7 @@ export class DaemonServer {
       try {
         // Live connections hold tokens in memory and would save them back on refresh.
         await this.dropServerConnections(serverName);
-        const config = this.configs.get(serverName);
-        const result = await logout(serverName, config && 'url' in config ? config.url : undefined);
+        const result = await logout(serverName);
         res.json(successResponse(result));
       } catch (error) {
         res.status(500).json(errorResponse('DAEMON_ERROR', getErrorMessage(error), { server: serverName }));

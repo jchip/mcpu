@@ -1868,7 +1868,7 @@ async function executeAuthCommand(
     };
   }
   if (args.logout) {
-    return executeAuthLogout(server, ctx);
+    return executeAuthLogout(server);
   }
 
   try {
@@ -1957,7 +1957,7 @@ function formatAuthTable(items: AuthStatus[]): string {
   const header = ['SERVER', 'STATUS', 'EXPIRES', 'SCOPE', 'URL'];
   const rows = items.map(item => [
     item.server,
-    item.loggedIn ? 'logged in' : '-',
+    (item.loggedIn ? 'logged in' : '-') + (item.stale ? ' (stale: URL not in config)' : ''),
     item.expiresAt ?? '-',
     item.scope ? shortScope(item.scope) : '-',
     item.url,
@@ -1990,17 +1990,9 @@ async function executeAuthList(ctx: ExecutionContext): Promise<CommandResult> {
   }
 }
 
-async function executeAuthLogout(server: string, ctx: ExecutionContext): Promise<CommandResult> {
+async function executeAuthLogout(server: string): Promise<CommandResult> {
   try {
-    const discovery = new ConfigDiscovery({
-      configFile: ctx.configFile,
-      verbose: ctx.verbose,
-    });
-    await discovery.loadConfigs(ctx.cwd);
-    // Without a configured URL, logout clears every saved entry for the name.
-    const config = discovery.getServer(server);
-    const url = config && isUrlConfig(config) ? config.url : undefined;
-    const result = await logout(server, url);
+    const result = await logout(server);
     if (!result.removed) {
       return {
         success: true,
@@ -2010,7 +2002,10 @@ async function executeAuthLogout(server: string, ctx: ExecutionContext): Promise
     }
     return {
       success: true,
-      output: `Logged out of "${server}" (token ${result.revoked ? 'revoked' : 'not revoked'}).`,
+      output: [
+        `Logged out of "${server}" (token ${result.revoked ? 'revoked' : 'not revoked'}). Removed credentials for:`,
+        ...result.removedUrls.map(url => `  ${url}`),
+      ].join('\n'),
       exitCode: 0,
     };
   } catch (error) {

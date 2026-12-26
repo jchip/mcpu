@@ -13,12 +13,15 @@ export interface AuthStatus {
   scope?: string;
   expiresAt?: string;
   updatedAt?: string;
+  // Logged in under a URL the config no longer uses.
+  stale?: boolean;
 }
 
 export interface LogoutResult {
   server: string;
   removed: boolean;
   revoked: boolean;
+  removedUrls: string[];
 }
 
 /** Status from an oauth.json entry; reads no secrets. */
@@ -33,7 +36,10 @@ export function toAuthStatus(server: string, url: string, entry?: OAuthMetadataE
   return status;
 }
 
-/** Auth status for every HTTP server in configs, or just `only` when given. */
+/**
+ * Auth status for every HTTP server in configs, or just `only` when given.
+ * Each server's row is followed by any logged-in entries under other URLs, marked stale.
+ */
 export async function getAuthStatus(
   configs: Map<string, MCPServerConfig>,
   only?: string
@@ -43,7 +49,13 @@ export async function getAuthStatus(
   for (const [name, config] of configs) {
     if (only !== undefined && name !== only) continue;
     if (!isUrlConfig(config) || isWebSocketConfig(config)) continue;
-    result.push(toAuthStatus(name, config.url, saved[oauthEntryKey(name, config.url)]));
+    const key = oauthEntryKey(name, config.url);
+    result.push(toAuthStatus(name, config.url, saved[key]));
+    for (const [otherKey, entry] of Object.entries(saved)) {
+      if (otherKey !== key && entry.server === name && entry.loggedIn) {
+        result.push({ ...toAuthStatus(name, entry.serverUrl, entry), stale: true });
+      }
+    }
   }
   return result;
 }
@@ -118,20 +130,18 @@ export async function revokeTokens(entry: OAuthServerData): Promise<boolean> {
 
 /**
  * Revoke tokens when possible, then always clear them from the store.
- * Without a URL, clears every saved entry for the server name.
+ * Clears every saved entry for the server name, whatever its URL, since the configured URL may have changed.
  */
-export async function logout(server: string, url?: string): Promise<LogoutResult> {
-  const urls = url !== undefined
-    ? [url]
-    : Object.values(await listOAuthMetadata()).filter(e => e.server === server).map(e => e.serverUrl);
+export async function logout(server: string): Promise<LogoutResult> {
+  const urls = Object.values(await listOAuthMetadata()).filter(e => e.server === server).map(e => e.serverUrl);
 
-  let removed = false;
   let revoked = false;
+  const removedUrls: string[] = [];
   for (const serverUrl of urls) {
     const entry = await loadOAuthData(server, serverUrl);
     if (!entry) continue;
     if (await revokeTokens(entry)) revoked = true;
-    if (await clearOAuthTokens(server, serverUrl)) removed = true;
+    if (await clearOAuthTokens(server, serverUrl)) removedUrls.push(serverUrl);
   }
-  return { server, removed, revoked };
+  return { server, removed: removedUrls.length > 0, revoked, removedUrls };
 }

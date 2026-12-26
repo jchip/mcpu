@@ -72,6 +72,7 @@ Writers update only their own entry: read the file, change one key, write it bac
 `issuer` is the authorization server the client and tokens belong to. The MCP SDK rejects tokens without it, so the CLI adds it back from metadata on load. Secrets never carry it.
 On logout, an entry whose secrets held a `clientSecret` also drops `clientId`, since the ID is useless without its secret.
 `loggedIn` is true when the secrets file holds tokens for that entry. Logout deletes the secrets entry, sets `loggedIn` false, and drops `tokensExpireAt`.
+Logging out a server clears every entry with its `server` name, whatever the URL, so a login saved before a URL change is not left behind.
 
 ### Write lock
 

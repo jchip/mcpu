@@ -1006,14 +1006,15 @@ describe('Daemon Server', () => {
     });
 
     it('POST /api/auth/:server/_logout drops connections and logs out', async () => {
-      authMocks.logout.mockResolvedValue({ server: 'remote', removed: true, revoked: false });
+      const result = { server: 'remote', removed: true, revoked: false, removedUrls: ['https://mcp.example.test/mcp'] };
+      authMocks.logout.mockResolvedValue(result);
       pool.listServerConnections.mockReturnValueOnce([{ id: 3, server: 'remote', connId: '2' }]);
 
       const response = await request(app).post('/api/auth/remote/_logout').expect(200);
 
-      expect(response.body.data).toEqual({ server: 'remote', removed: true, revoked: false });
+      expect(response.body.data).toEqual(result);
       expect(pool.disconnect).toHaveBeenCalledWith('remote', '2');
-      expect(authMocks.logout).toHaveBeenCalledWith('remote', 'https://mcp.example.test/mcp');
+      expect(authMocks.logout).toHaveBeenCalledWith('remote');
     });
   });
 
