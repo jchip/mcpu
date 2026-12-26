@@ -37,6 +37,12 @@ pub const REFRESH_RETRY_MS: u64 = 5 * 60_000;
 /// The least time between two automatic refreshes of one login.
 pub const REFRESH_GAP_MS: u64 = 60_000;
 
+/// Whether `url` is an http or https link.
+pub fn is_web_link(url: &str) -> bool {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
 pub const TABS: [(Tab, &str); 4] = [(Tab::Servers, "Servers & auth"), (Tab::Tools, "Tool browser"), (Tab::Activity, "Activity"), (Tab::Settings, "Settings")];
 
 /// The outside world background jobs use: the process runner, OAuth and the auth probe.
@@ -44,6 +50,8 @@ pub struct Services {
     pub runner: Box<dyn Runner>,
     pub auth: Box<dyn Auth>,
     pub prober: Box<dyn Prober>,
+    /// Opens a URL in the browser.
+    pub open: crate::oauth::Opener,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -655,6 +663,16 @@ impl State {
         std::thread::spawn(move || crate::notify::notify_daemons(&dir));
     }
 
+    /// Opens an http(s) link from a tool doc in the browser; other schemes are ignored.
+    pub fn open_link(&mut self, url: &str) {
+        if !is_web_link(url) {
+            return;
+        }
+        if let Err(e) = (self.services.open)(url) {
+            self.notice = Some(e);
+        }
+    }
+
     // --- Tools ---
 
     fn cli(&self) -> Option<Cli> {
@@ -987,6 +1005,7 @@ mod tests {
             runner: Box::new(fixtures::FakeCli),
             auth: Box::new(LoginUrls(logins.clone(), fail)),
             prober: Box::new(fixtures::FakeProber),
+            open: Box::new(|_| Ok(())),
         };
         let path = paths.settings_file();
         let mut s = State::new(services, paths, settings, Some(path));

@@ -118,6 +118,8 @@ Lists issues in a team, newest first.
 - Filter by `team` key
 - Use **limit** to cap the count
 
+See [the docs](https://linear.app/docs/mcp) or [a local file](file:///etc/hosts).
+
 ```json
 { \"team\": \"ENG\", \"limit\": 5 }
 ```";
@@ -254,7 +256,7 @@ impl State {
     pub fn with_runner(runner: Box<dyn Runner>) -> State {
         let paths = config_tree();
         let settings = settings(&paths);
-        let mut s = State::new(Services { runner, auth: Box::new(FakeAuth), prober: Box::new(FakeProber) }, paths, settings, None);
+        let mut s = State::new(Services { runner, auth: Box::new(FakeAuth), prober: Box::new(FakeProber), open: Box::new(|_| Ok(())) }, paths, settings, None);
         s.run_inline();
         s.mcpu = Some(PathBuf::from("/usr/local/bin/mcpu"));
         s.rescan();

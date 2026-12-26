@@ -8,7 +8,7 @@ use super::fence::prep_doc;
 use super::{choice, hint, load_error, mono, muted};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
-use crate::state::State;
+use crate::state::{State, is_web_link};
 
 pub fn view(s: &State, k: &Kit) -> El {
     if s.active.is_none() {
@@ -191,7 +191,11 @@ fn is_json(s: &str) -> bool {
 /// Tool and parameter docs are usually Markdown, often with bare sample code.
 fn doc(k: &Kit, key: &str, src: &str, font: TextStyle, color: Color) -> El {
     let style = MarkdownStyle::from_kit(k).body_font(font).text(color).paragraph_margin(0.0, 6.0).code_block(k.c.layer_02, k.c.border_muted);
-    Markdown::new(prep_doc(src)).key(key.to_owned()).render(&style)
+    Markdown::new(prep_doc(src))
+        .key(key.to_owned())
+        .link_targets(is_web_link)
+        .on_link(|s: &mut State, url| s.open_link(url))
+        .render(&style)
 }
 
 fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {

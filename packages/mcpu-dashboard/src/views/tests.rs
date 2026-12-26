@@ -476,3 +476,29 @@ fn string_fields_take_multi_line_text_and_send_it_as_one_json_string() {
     assert!(args.iter().any(|a| a == r###"--description:object="## Notes\n\n- one\n""###), "{args:?}");
     assert_eq!(cli_params(&args)["description"], json!("## Notes\n\n- one\n"));
 }
+
+#[test]
+fn doc_links_open_in_the_browser_only_for_http() {
+    let opened: Arc<Mutex<Vec<String>>> = Arc::default();
+    let mut s = State::with_fixtures();
+    let log = opened.clone();
+    s.services = Arc::new(crate::state::Services {
+        runner: Box::new(crate::fixtures::FakeCli),
+        auth: Box::new(crate::fixtures::FakeAuth),
+        prober: Box::new(crate::fixtures::FakeProber),
+        open: Box::new(move |url| {
+            log.lock().unwrap().push(url.to_owned());
+            Ok(())
+        }),
+    });
+    s.show_tab(Tab::Tools);
+    s.refresh_tools("linear".into());
+    s.select_tool(0);
+    let mut rt = runtime(s);
+    assert!(rt.find("file:///etc/hosts").is_none(), "not a link");
+    press(&mut rt, "https://linear.app/docs/mcp");
+    assert_eq!(*opened.lock().unwrap(), ["https://linear.app/docs/mcp"]);
+    rt.state.open_link("file:///etc/hosts");
+    rt.state.open_link("javascript:alert(1)");
+    assert_eq!(opened.lock().unwrap().len(), 1, "only http(s)");
+}

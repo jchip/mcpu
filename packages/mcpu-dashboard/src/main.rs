@@ -189,6 +189,7 @@ fn new_state() -> State {
         runner: Box::new(ProcessRunner),
         auth: Box::new(OAuth::new(Store::new(&paths.config_home))),
         prober: Box::new(HttpProber::new()),
+        open: Box::new(oauth::open_browser),
     };
     let mut s = State::new(services, paths, settings, path);
     s.notice = notice;
