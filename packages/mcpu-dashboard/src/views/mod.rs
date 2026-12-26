@@ -2,6 +2,7 @@
 
 mod activity;
 mod configs;
+mod fence;
 mod servers;
 mod settings;
 mod tools;

@@ -118,6 +118,8 @@ const SCENES: &[Scene] = &[
         }
         s.execute();
     }),
+    ("tools-code", |s| tool_scene(s, "internal-api", 0)),
+    ("tools-code-execute", |s| tool_scene(s, "internal-api", 1)),
     ("tools-error", |s| {
         fixtures(s, Tab::Tools);
         s.refresh_tools("github".to_owned());

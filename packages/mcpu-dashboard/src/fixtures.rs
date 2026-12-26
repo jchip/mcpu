@@ -167,6 +167,12 @@ fn tools_json(server: &str) -> serde_json::Value {
                 "required": ["team"]
             }
         }]),
+        "internal-api" => {
+            // Cloudflare's docs: sample code without fences.
+            let docs: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/cf-docs.json")).unwrap_or_default();
+            let schema = json!({ "type": "object", "properties": { "code": { "type": "string" } }, "required": ["code"] });
+            json!(["search", "execute"].map(|name| json!({ "name": name, "description": docs[name], "inputSchema": schema })))
+        }
         _ => json!({ "name": "ping", "description": "Check the server answers.", "inputSchema": { "type": "object" } }),
     }
 }

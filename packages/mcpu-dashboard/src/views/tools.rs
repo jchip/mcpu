@@ -4,6 +4,7 @@ use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
 
+use super::fence::fence_bare_code;
 use super::{choice, hint, load_error, mono, muted};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
@@ -187,10 +188,10 @@ fn is_json(s: &str) -> bool {
     wrapped && serde_json::from_str::<serde::de::IgnoredAny>(t).is_ok()
 }
 
-/// Tool and parameter docs are usually Markdown.
+/// Tool and parameter docs are usually Markdown, often with bare sample code.
 fn doc(k: &Kit, key: &str, src: &str, font: TextStyle, color: Color) -> El {
     let style = MarkdownStyle::from_kit(k).body_font(font).text(color).paragraph_margin(0.0, 6.0).code_block(k.c.layer_02, k.c.border_muted);
-    Markdown::new(src).key(key.to_owned()).render(&style)
+    Markdown::new(fence_bare_code(src)).key(key.to_owned()).render(&style)
 }
 
 fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
