@@ -1,6 +1,6 @@
 //! Dashboard settings in `$XDG_CONFIG_HOME/mcpu/dashboard.json`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,12 @@ pub struct Settings {
     /// Per-login choices by store key (`<server>@<normalizedUrl>`); they override `auto_refresh`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_refresh_servers: BTreeMap<String, bool>,
+    /// The sidebar shows only a rail of view icons.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_collapsed: bool,
+    /// Config picker groups shown collapsed: `user`, `projects` or `files`.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub collapsed_groups: BTreeSet<String>,
 }
 
 pub const DEFAULT_TIMEOUT_SECS: u64 = 120;
@@ -101,6 +107,8 @@ mod tests {
         s.tool_timeout_secs = Some(30);
         s.auto_refresh = Some(false);
         s.auto_refresh_servers.insert("linear@https://mcp.linear.app/mcp".into(), true);
+        s.sidebar_collapsed = true;
+        s.collapsed_groups.insert("projects".into());
         s.save(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains(r#""autoRefresh": false"#) && text.contains(r#""autoRefreshServers""#), "{text}");

@@ -301,6 +301,20 @@ impl State {
         self.tab = tab;
     }
 
+    /// Collapses the sidebar to a rail of view icons, or expands it. Saved in settings.
+    pub fn toggle_sidebar(&mut self) {
+        self.settings.sidebar_collapsed = !self.settings.sidebar_collapsed;
+        self.save_settings();
+    }
+
+    /// Collapses or expands a config picker group. Saved in settings.
+    pub fn toggle_group(&mut self, group: &str) {
+        if !self.settings.collapsed_groups.remove(group) {
+            self.settings.collapsed_groups.insert(group.to_owned());
+        }
+        self.save_settings();
+    }
+
     pub fn apply(&mut self, msg: Msg) {
         match msg {
             Msg::Scanned(generation, r) if generation == self.scan_gen => {
