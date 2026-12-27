@@ -9,11 +9,11 @@ mod servers;
 mod settings;
 mod tools;
 
-use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextArea, TextAreaMetrics, TextInput};
+use rune_kit::{Button, ButtonMetrics, ButtonVariant, Callout, ControlSize, Kit, TextArea, TextAreaMetrics, TextInput};
 
-use crate::state::{State, TABS, Tab};
+use crate::state::{Copied, State, TABS, Tab};
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = Kit::neutral(cx.system_dark());
@@ -51,7 +51,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 ),
         );
     if let Some(notice) = &s.notice {
-        main = main.child(error_callout(&k, "Action failed", notice).on_close(|s: &mut State| s.notice = None).build(&k).key("notice"));
+        main = main.child(error_callout(s, &k, "Action failed", notice).on_close(|s: &mut State| s.notice = None).build(&k).key("notice"));
     }
     let main = main.child(body);
     row().key("root").w_full().h_full().fill(k.c.bg_base).child(nav::sidebar(s, &k)).child(main)
@@ -75,15 +75,38 @@ pub(crate) fn note(k: &Kit, s: impl Into<String>) -> El {
     hint(k, s).selectable(true)
 }
 
-/// A small button that copies `value` to the clipboard.
-pub(crate) fn copy_button(k: &Kit, key: &str, value: &str) -> El {
-    let value = value.to_owned();
-    Button::new("Copy")
+/// How long a pressed Copy button says "Copied".
+const COPIED_SECS: f64 = 1.5;
+
+/// A small button that copies `value` to the clipboard, then says "Copied" for a moment.
+pub(crate) fn copy_button(s: &State, k: &Kit, key: &str, value: &str) -> El {
+    let copied = s.is_copied(key, value);
+    let size = k.metrics.button.unwrap_or_else(|| ButtonMetrics::kit(k)).get(ControlSize::Small).icon;
+    let check = k.glyph.check;
+    let (key, value) = (key.to_owned(), value.to_owned());
+    Button::new(if copied { "Copied" } else { "Copy" })
         .variant(ButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)
-        .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(value.clone()))
+        // An invisible copy of the wider "Copied" look under the shown one keeps the width.
+        .label_with(move |font, ink| {
+            let look = |on: bool, ink: Color| {
+                let r = row().gap(4.0).items_center();
+                let r = if on { r.child(icon(check, size).color(ink)) } else { r };
+                r.child(text(if on { "Copied" } else { "Copy" }).font(font).color(ink))
+            };
+            col().items_center().child(look(copied, ink)).child(look(true, Color::TRANSPARENT).h(0.0))
+        })
+        .on_press({
+            let key = key.clone();
+            move |s: &mut State, tx: &mut Tx| {
+                tx.copy(value.clone());
+                let until = tx.clock() + COPIED_SECS;
+                s.copied = Some(Copied { key: key.clone(), value: value.clone(), until });
+                tx.wake_at(until);
+            }
+        })
         .build(k)
-        .key(key.to_owned())
+        .key(key)
 }
 
 pub(crate) fn mono(k: &Kit, s: impl Into<String>) -> El {
@@ -96,16 +119,16 @@ pub(crate) fn card(k: &Kit) -> El {
 }
 
 /// A callout for something that failed to load.
-pub(crate) fn load_error(k: &Kit, title: impl Into<String>, err: &str) -> El {
-    error_callout(k, title, err).build(k)
+pub(crate) fn load_error(s: &State, k: &Kit, title: impl Into<String>, err: &str) -> El {
+    error_callout(s, k, title, err).build(k)
 }
 
 /// A danger callout whose message can be selected, with a Copy button.
-pub(crate) fn error_callout(k: &Kit, title: impl Into<String>, err: &str) -> Callout {
+pub(crate) fn error_callout(s: &State, k: &Kit, title: impl Into<String>, err: &str) -> Callout {
     Callout::danger()
         .title(title.into())
         .child(text(err.to_owned()).key("description").font(k.ty.ui).color(k.c.text_base).wrap().w_full().selectable(true))
-        .trailing(copy_button(k, "copy", err))
+        .trailing(copy_button(s, k, "copy", err))
 }
 
 /// A search field. Its clear button and Escape empty it.

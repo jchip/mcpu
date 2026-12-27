@@ -777,3 +777,59 @@ fn copy_buttons_put_the_value_on_the_clipboard() {
     press(&mut rt, "copy-result");
     assert_eq!(clip.text().as_deref().map(|t| t.as_str()), Some(crate::fixtures::CALL_OUTPUT));
 }
+
+/// The accessible label of the element at `path`, a key or the end of a path.
+fn label_of(rt: &Runtime<State>, path: &str) -> Option<String> {
+    let tail = format!("/{path}");
+    rt.elements().into_iter().find(|e| e.path.ends_with(&tail) || e.key.as_deref() == Some(path)).and_then(|e| e.accessible_name.or(e.label))
+}
+
+#[test]
+fn a_pressed_copy_button_says_copied_until_the_feedback_ends() {
+    let mut s = State::with_fixtures();
+    s.notice = Some("figma login: invalid_grant".into());
+    let mut rt = runtime(s);
+    rt.poll = Some(crate::poll);
+    rt.use_clipboard(&rune::clipboard::memory());
+    let before = rt.presented("copy-target-filesystem").map(|(r, _)| r[2]);
+    press(&mut rt, "copy-target-filesystem");
+    assert_eq!(label_of(&rt, "copy-target-filesystem").as_deref(), Some("Copied"));
+    for other in ["copy-target-github", "notice/trailing/copy"] {
+        assert_eq!(label_of(&rt, other).as_deref(), Some("Copy"), "{other}");
+    }
+    let after = rt.presented("copy-target-filesystem").map(|(r, _)| r[2]);
+    assert_eq!(before, after, "keeps its width");
+
+    rt.frame(1.0);
+    assert_eq!(label_of(&rt, "copy-target-filesystem").as_deref(), Some("Copied"), "still within the feedback");
+    rt.frame(1.0);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(label_of(&rt, "copy-target-filesystem").as_deref(), Some("Copy"));
+
+    press(&mut rt, "notice/trailing/copy");
+    assert_eq!(label_of(&rt, "notice/trailing/copy").as_deref(), Some("Copied"));
+    assert_eq!(label_of(&rt, "copy-target-filesystem").as_deref(), Some("Copy"));
+}
+
+#[test]
+fn a_long_login_url_wraps_and_leaves_its_copy_button_clear() {
+    let mut s = State::with_fixtures();
+    let key = crate::oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
+    let url = format!("https://www.figma.com/oauth?client_id=figma-app&state={}&code_challenge={}", "x".repeat(160), "y".repeat(120));
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    s.auth_jobs.insert(key, crate::state::AuthJob { action: crate::state::AuthAction::Login, cancel, url: Some(url.clone()), auto: None });
+    let mut rt = Runtime::new(s, super::view, (900.0, 760.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    let clip = rune::clipboard::memory();
+    rt.use_clipboard(&clip);
+
+    let warned: Vec<_> = rt.overflow_warnings().into_iter().filter(|w| w.path.contains("auth-url-figma")).map(|w| w.message).collect();
+    assert!(warned.is_empty(), "{warned:?}");
+    let ([tx, ty, tw, th], _) = rt.presented("auth-url-figma").expect("url");
+    let ([bx, by, bw, bh], _) = rt.presented("copy-auth-url-figma").expect("copy");
+    let overlap = tx < bx + bw && bx < tx + tw && ty < by + bh && by < ty + th;
+    assert!(!overlap, "url {:?} overlaps copy {:?}", [tx, ty, tw, th], [bx, by, bw, bh]);
+    assert!(bx + bw <= 900.0, "copy button inside the window");
+    press(&mut rt, "copy-auth-url-figma");
+    assert_eq!(clip.text().as_deref().map(|t| t.as_str()), Some(url.as_str()));
+}

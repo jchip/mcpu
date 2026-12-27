@@ -32,7 +32,7 @@ $B --list-scenes
 $B --scene tools --theme dark --snap tools.png --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `configs-project`, `configs-add-error`, `settings`,
+Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-copied`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `configs-project`, `configs-add-error`, `settings`,
 `servers-auto-refresh`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:

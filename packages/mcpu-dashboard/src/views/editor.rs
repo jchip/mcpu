@@ -57,7 +57,7 @@ pub fn view(s: &State, e: &Editor, k: &Kit) -> El {
         c = c.child(form(e, k));
     }
     if let Some(err) = &e.error {
-        c = c.child(load_error(k, "Check this entry", err).key("editor-error"));
+        c = c.child(load_error(s, k, "Check this entry", err).key("editor-error"));
     }
     let actions = row()
         .gap(8.0)

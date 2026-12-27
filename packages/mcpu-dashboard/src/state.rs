@@ -112,6 +112,14 @@ pub enum Msg {
     Activity(Vec<ActivityEvent>, Cursor),
 }
 
+/// The Copy button last pressed, by its key and value, and when it stops saying "Copied".
+pub struct Copied {
+    pub key: String,
+    pub value: String,
+    /// In app seconds.
+    pub until: f64,
+}
+
 /// Sends a message from a job and wakes the UI.
 pub struct Post {
     tx: Sender<Msg>,
@@ -140,6 +148,7 @@ pub struct State {
     pub notice: Option<String>,
     /// Show header and env values unmasked.
     pub reveal: bool,
+    pub copied: Option<Copied>,
     pub server_search: TextEdit,
     pub server_filter: Option<ServerFilter>,
     /// The server being added or edited; it replaces the Servers list while open.
@@ -219,6 +228,7 @@ impl State {
             tab: Tab::Servers,
             notice: None,
             reveal: false,
+            copied: None,
             server_search: TextEdit::default(),
             server_filter: None,
             editor: None,
@@ -293,6 +303,20 @@ impl State {
         (self.tx, self.rx) = channel();
         self.probes.clear();
         self.probe_servers();
+    }
+
+    /// Whether the Copy button `key` for `value` was just pressed.
+    pub fn is_copied(&self, key: &str, value: &str) -> bool {
+        self.copied.as_ref().is_some_and(|c| c.key == key && c.value == value)
+    }
+
+    /// Ends the "Copied" feedback once due. True when it ended.
+    pub fn expire_copied(&mut self, clock: f64) -> bool {
+        let due = self.copied.as_ref().is_some_and(|c| clock >= c.until);
+        if due {
+            self.copied = None;
+        }
+        due
     }
 
     /// Applies every message that has arrived. True when anything did.

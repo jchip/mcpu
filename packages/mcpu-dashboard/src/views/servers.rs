@@ -34,10 +34,10 @@ pub fn view(s: &State, k: &Kit) -> El {
         return body.child(muted(k, "Pick a config in the sidebar."));
     };
     if let Err(e) = &s.auth {
-        body = body.child(load_error(k, "Could not read OAuth status", e).key("auth-error"));
+        body = body.child(load_error(s, k, "Could not read OAuth status", e).key("auth-error"));
     }
     for (i, (path, err)) in s.loaded.errors.iter().enumerate() {
-        body = body.child(load_error(k, format!("{} was skipped", s.paths.tilde(path)), err).key(format!("config-error-{i}")));
+        body = body.child(load_error(s, k, format!("{} was skipped", s.paths.tilde(path)), err).key(format!("config-error-{i}")));
     }
     if s.loaded.servers.is_empty() {
         let msg = if active.sources.is_empty() { "No config files found." } else { "No servers configured." };
@@ -83,8 +83,8 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         .w_full()
         .gap(6.0)
         .items_center()
-        .child(mono(k, server.target()).color(c.text_muted).shrink().min_w(0.0).key(format!("target-{}", server.name)))
-        .child(copy_button(k, &format!("copy-target-{}", server.name), &server.target()));
+        .child(mono(k, server.target()).color(c.text_muted).wrap_anywhere().shrink().min_w(0.0).key(format!("target-{}", server.name)))
+        .child(copy_button(s, k, &format!("copy-target-{}", server.name), &server.target()));
     let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(target);
     if let Some((url, _)) = server.oauth_target()
         && let Some(Some(Probe::Unreachable(e))) = s.probe(url)
@@ -131,10 +131,10 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         card = card.child(list);
     }
     if let Some(url) = s.auth_job(&server.name, server.oauth_target().map_or("", |t| t.0)).and_then(|j| j.url.clone()) {
-        let copy = copy_button(k, &format!("copy-auth-url-{}", server.name), &url);
+        let copy = copy_button(s, k, &format!("copy-auth-url-{}", server.name), &url);
         card = card
             .child(hint(k, "If the browser did not open, visit:"))
-            .child(row().w_full().gap(6.0).items_center().child(mono(k, url).shrink().min_w(0.0).key(format!("auth-url-{}", server.name))).child(copy));
+            .child(row().w_full().gap(6.0).items_center().child(mono(k, url).wrap_anywhere().shrink().min_w(0.0).key(format!("auth-url-{}", server.name))).child(copy));
     }
     match &s.deleting {
         Some(d) if d.name == server.name => card.child(confirm_delete(s, k, d)),

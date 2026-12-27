@@ -43,10 +43,11 @@ fn setup(s: &mut State, waker: Waker) {
     s.waker = Some(waker);
 }
 
-/// Applies finished jobs. About once a second, tails the activity log, re-reads
-/// `oauth.json` and the active config files if they changed, and refreshes logins due.
+/// Applies finished jobs and ends "Copied" feedback. About once a second, tails the activity
+/// log, re-reads `oauth.json` and the active config files if they changed, and refreshes logins due.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let mut changed = s.drain();
+    changed |= s.expire_copied(t);
     if t >= s.next_poll_at {
         s.next_poll_at = t + 1.0;
         s.poll_activity();
@@ -87,8 +88,14 @@ const SCENES: &[Scene] = &[
     ("servers-login", |s| {
         fixtures(s, Tab::Servers);
         let key = oauth::store::entry_key("figma", "https://mcp.figma.com/mcp");
-        let url = Some("https://www.figma.com/oauth?client_id=figma-app&response_type=code&code_challenge_method=S256".to_owned());
+        // Authorize URLs are long and have no spaces.
+        let url = Some("https://www.figma.com/oauth?response_type=code&client_id=Kp3x9QeN2vLm8RtY5wZaB7&redirect_uri=http%3A%2F%2F127.0.0.1%3A51732%2Fcallback&scope=mcp%3Aconnect&state=c2b7f1e0d94a4a3f8e6b1d2c3a4f5e6d&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256&resource=https%3A%2F%2Fmcp.figma.com%2Fmcp".to_owned());
         s.auth_jobs.insert(key, AuthJob { action: AuthAction::Login, cancel: Arc::new(AtomicBool::new(false)), url, auto: None });
+    }),
+    ("servers-copied", |s| {
+        fixtures(s, Tab::Servers);
+        let value = s.loaded.server("atlassian").map(|c| c.target()).unwrap_or_default();
+        s.copied = Some(state::Copied { key: "copy-target-atlassian".to_owned(), value, until: f64::INFINITY });
     }),
     ("servers-auto-refresh", |s| {
         fixtures(s, Tab::Servers);

@@ -93,7 +93,7 @@ fn tools(s: &State, k: &Kit) -> El {
     };
     match &s.tools {
         None => p.child(muted(k, format!("Loading {server}…")).px(8.0)).child(row().px(8.0).pt(4.0).child(cancel_button(s, k, "cancel-list"))),
-        Some(Err(e)) => p.child(fail_callout(k, "Could not list tools", e).key("tools-error")),
+        Some(Err(e)) => p.child(fail_callout(s, k, "Could not list tools", e).key("tools-error")),
         Some(Ok(tools)) if tools.is_empty() => p.child(hint(k, "No tools.").px(8.0)),
         Some(Ok(tools)) => {
             let mut shown = 0;
@@ -165,9 +165,9 @@ fn detail(s: &State, k: &Kit) -> El {
 
     match &s.result {
         None => {}
-        Some(Err(fail)) => p = p.child(fail_callout(k, "Run failed", fail).key("result-error")),
+        Some(Err(fail)) => p = p.child(fail_callout(s, k, "Run failed", fail).key("result-error")),
         Some(Ok(output)) => {
-            let head = row().w_full().items_center().gap(6.0).child(hint(k, "RESULT")).child(copy_button(k, "copy-result", output));
+            let head = row().w_full().items_center().gap(6.0).child(hint(k, "RESULT")).child(copy_button(s, k, "copy-result", output));
             p = p.child(head).child(code_box(k, "result", output.clone(), is_json(output)));
         }
     }
@@ -187,10 +187,10 @@ fn cancel_button(s: &State, k: &Kit, key: &str) -> El {
 }
 
 /// Errors in red; timeouts and cancels as warnings that say the processes were stopped.
-fn fail_callout(k: &Kit, title: &str, fail: &Fail) -> El {
+fn fail_callout(s: &State, k: &Kit, title: &str, fail: &Fail) -> El {
     const STOPPED: &str = "mcpu and the servers it started were stopped.";
     match fail {
-        Fail::Error(e) => load_error(k, title, e),
+        Fail::Error(e) => load_error(s, k, title, e),
         Fail::TimedOut(_) => {
             Callout::warning().title(fail.to_string()).description(format!("{STOPPED} Change the timeout in Settings.")).build(k)
         }
