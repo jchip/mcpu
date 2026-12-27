@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use rune::{App, AppSpec, Tx, WakeKey, Waker};
 
-use crate::cli::ProcessRunner;
+use crate::cli::LoginEnvRunner;
 use crate::oauth::OAuth;
 use crate::oauth::store::Store;
 use crate::probe::HttpProber;
@@ -280,7 +280,7 @@ fn new_state() -> State {
         Err(e) => (Settings::defaults(&paths), None, Some(format!("Settings not loaded, changes will not be saved: {e}"))),
     };
     let services = Services {
-        runner: Box::new(ProcessRunner),
+        runner: Box::new(LoginEnvRunner::default()),
         auth: Box::new(OAuth::new(Store::new(&paths.config_home))),
         prober: Box::new(HttpProber::new()),
         open: Box::new(oauth::open_browser),

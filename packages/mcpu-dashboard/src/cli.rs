@@ -8,7 +8,7 @@ use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -95,9 +95,6 @@ const TICK: Duration = Duration::from_millis(20);
 /// Between SIGTERM and SIGKILL.
 const GRACE: Duration = Duration::from_secs(2);
 
-/// Runs the program in its own process group, so a timeout or cancel also stops the
-/// stdio servers mcpu started.
-pub struct ProcessRunner;
 
 fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
     std::thread::spawn(move || {
@@ -109,40 +106,78 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
     })
 }
 
-impl Runner for ProcessRunner {
+/// Runs mcpu with the login shell's environment added. mcpu runs on Node, which needs the
+/// shell's settings, such as `NODE_EXTRA_CA_CERTS`, and an app opened from Spotlight or
+/// Finder gets launchd's environment instead.
+#[derive(Default)]
+pub struct LoginEnvRunner(OnceLock<Vec<(String, String)>>);
+
+impl Runner for LoginEnvRunner {
     fn run(&self, program: &Path, args: &[String], cwd: &Path, limit: &Limit) -> Result<Output, Fail> {
-        let mut cmd = Command::new(program);
-        cmd.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-        let mut child = cmd.spawn().map_err(|e| Fail::Error(format!("Could not run {}: {e}", program.display())))?;
-        let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
-        let deadline = Instant::now() + limit.timeout;
-        let mut status = None;
-        // Done when mcpu exited and closed its output.
-        let stop = loop {
-            if status.is_none() {
-                status = child.try_wait().map_err(|e| Fail::Error(format!("Could not wait for {}: {e}", program.display())))?;
-            }
-            if status.is_some() && out.is_finished() && err.is_finished() {
-                break None;
-            }
-            if limit.cancel.load(Ordering::Relaxed) {
-                break Some(Fail::Cancelled);
-            }
-            if Instant::now() >= deadline {
-                break Some(Fail::TimedOut(limit.timeout.as_secs()));
-            }
-            std::thread::sleep(TICK);
-        };
-        if let Some(fail) = stop {
-            // Readers end once every process holding the pipes is gone.
-            stop_group(&mut child);
-            return Err(fail);
-        }
-        let text = |h: JoinHandle<String>| h.join().unwrap_or_default();
-        Ok(Output { ok: status.is_some_and(|s| s.success()), stdout: text(out), stderr: text(err) })
+        // Read once, on the first run, which is off the UI thread.
+        let env = self.0.get_or_init(|| login_env(std::env::var_os("SHELL").as_deref().map(Path::new)));
+        run_with_env(program, args, cwd, limit, env)
     }
+}
+
+/// `login_env`'s script prints this before the environment, after any startup-file output.
+const ENV_MARK: &str = "\0__MCPU_ENV__\0";
+
+/// The environment `shell -lic` sets up, or none if the shell fails or takes over 10 s.
+fn login_env(shell: Option<&Path>) -> Vec<(String, String)> {
+    let shell = shell.unwrap_or(Path::new("/bin/zsh"));
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
+    let args = ["-lic".to_owned(), r"printf '\0__MCPU_ENV__\0'; exec /usr/bin/env -0".to_owned()];
+    match run_with_env(shell, &args, &home, &Limit::new(Duration::from_secs(10)), &[]) {
+        Ok(out) => parse_env(&out.stdout),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Parses `env -0` output that follows the marker. Startup files may print before it.
+fn parse_env(stdout: &str) -> Vec<(String, String)> {
+    let Some((_, body)) = stdout.rsplit_once(ENV_MARK) else { return Vec::new() };
+    body.split('\0')
+        .filter_map(|kv| kv.split_once('='))
+        .filter(|(k, _)| !k.is_empty() && !matches!(*k, "PWD" | "OLDPWD" | "SHLVL" | "_"))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
+}
+
+/// Runs `program`, with `env` added to the dashboard's own environment, in its own process
+/// group, so a timeout or cancel also stops the stdio servers mcpu started.
+fn run_with_env(program: &Path, args: &[String], cwd: &Path, limit: &Limit, env: &[(String, String)]) -> Result<Output, Fail> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).current_dir(cwd).envs(env.iter().map(|(k, v)| (k, v))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn().map_err(|e| Fail::Error(format!("Could not run {}: {e}", program.display())))?;
+    let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let deadline = Instant::now() + limit.timeout;
+    let mut status = None;
+    // Done when mcpu exited and closed its output.
+    let stop = loop {
+        if status.is_none() {
+            status = child.try_wait().map_err(|e| Fail::Error(format!("Could not wait for {}: {e}", program.display())))?;
+        }
+        if status.is_some() && out.is_finished() && err.is_finished() {
+            break None;
+        }
+        if limit.cancel.load(Ordering::Relaxed) {
+            break Some(Fail::Cancelled);
+        }
+        if Instant::now() >= deadline {
+            break Some(Fail::TimedOut(limit.timeout.as_secs()));
+        }
+        std::thread::sleep(TICK);
+    };
+    if let Some(fail) = stop {
+        // Readers end once every process holding the pipes is gone.
+        stop_group(&mut child);
+        return Err(fail);
+    }
+    let text = |h: JoinHandle<String>| h.join().unwrap_or_default();
+    Ok(Output { ok: status.is_some_and(|s| s.success()), stdout: text(out), stderr: text(err) })
 }
 
 /// SIGTERM to the child's group, then SIGKILL to whatever is left after [`GRACE`].
@@ -425,7 +460,7 @@ mod tests {
         let root = crate::targets::tests::temp_dir("cli-timeout");
         let script = sleeper(&root, false);
         let started = Instant::now();
-        let r = ProcessRunner.run(&script, &[], &root, &Limit::new(Duration::from_secs(1)));
+        let r = run_with_env(&script, &[], &root, &Limit::new(Duration::from_secs(1)), &[]);
         assert_eq!(r, Err(Fail::TimedOut(1)));
         assert_eq!(Fail::TimedOut(1).to_string(), "Timed out after 1 s");
         assert!(started.elapsed() < Duration::from_secs(3), "SIGTERM was enough");
@@ -447,7 +482,7 @@ mod tests {
             flag.store(true, Ordering::Relaxed);
         });
         let started = Instant::now();
-        assert_eq!(ProcessRunner.run(&script, &[], &root, &limit), Err(Fail::Cancelled));
+        assert_eq!(run_with_env(&script, &[], &root, &limit, &[]), Err(Fail::Cancelled));
         assert!(started.elapsed() >= GRACE, "waited out the grace period");
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(all_gone(&pids(&root)), "the TERM-ignoring grandchild was killed");
@@ -455,12 +490,40 @@ mod tests {
     }
 
     #[test]
+    fn parse_env_skips_startup_output_and_shell_locals() {
+        let out = "Welcome!\n\0__MCPU_ENV__\0HOME=/h\0NODE_EXTRA_CA_CERTS=/c.pem\0OPTS=a=b\0PWD=/x\0SHLVL=2\0_=/usr/bin/env\0";
+        let env = parse_env(out);
+        let pairs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(pairs, [("HOME", "/h"), ("NODE_EXTRA_CA_CERTS", "/c.pem"), ("OPTS", "a=b")]);
+        assert!(parse_env("no marker").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn login_env_reads_the_shell_and_falls_back_to_none() {
+        let env = login_env(Some(Path::new("/bin/sh")));
+        assert!(env.iter().any(|(k, _)| k == "HOME"), "{env:?}");
+        assert!(!env.iter().any(|(k, _)| k == "PWD"));
+        assert!(login_env(Some(Path::new("/no/such/shell"))).is_empty());
+    }
+
+    #[test]
+    fn run_with_env_adds_to_the_environment() {
+        let root = crate::targets::tests::temp_dir("cli-env");
+        let l = Limit::new(Duration::from_secs(10));
+        let env = [("MCPU_DASH_TEST".to_owned(), "from shell".to_owned())];
+        let out = run_with_env(Path::new("/bin/sh"), &["-c".into(), r#"printf '%s|%s' "$MCPU_DASH_TEST" "$HOME""#.into()], &root, &l, &env).unwrap();
+        assert_eq!(out.stdout, format!("from shell|{}", std::env::var("HOME").unwrap()));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn quick_runs_return_their_output() {
         let root = crate::targets::tests::temp_dir("cli-quick");
         let l = Limit::new(Duration::from_secs(10));
-        let out = ProcessRunner.run(Path::new("/bin/sh"), &["-c".into(), "echo hi; echo oops >&2; exit 3".into()], &root, &l).unwrap();
+        let out = run_with_env(Path::new("/bin/sh"), &["-c".into(), "echo hi; echo oops >&2; exit 3".into()], &root, &l, &[]).unwrap();
         assert_eq!(out, Output { ok: false, stdout: "hi\n".into(), stderr: "oops\n".into() });
-        assert!(matches!(ProcessRunner.run(&root.join("missing"), &[], &root, &l), Err(Fail::Error(e)) if e.contains("Could not run")));
+        assert!(matches!(run_with_env(&root.join("missing"), &[], &root, &l, &[]), Err(Fail::Error(e)) if e.contains("Could not run")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
