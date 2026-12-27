@@ -1769,7 +1769,66 @@ async function executeConnectionsCommand(
 }
 
 /**
- * Reload command - reload config from disk and disconnect removed servers
+ * Re-read config from the files it was loaded from and update the runtime config map.
+ * Connections of servers that were removed or whose config changed are closed, so the
+ * next use reconnects with the new config. Unchanged servers keep their connections.
+ */
+export async function reloadConfigs(
+  configs: Map<string, any>,
+  configDiscovery: ConfigDiscovery,
+  connectionPool: ConnectionPool
+): Promise<{ removed: string[]; changed: string[] }> {
+  const newConfigs = await configDiscovery.reload();
+
+  const removed: string[] = [];
+  const changed: string[] = [];
+  for (const [name, config] of configs.entries()) {
+    const next = newConfigs.get(name);
+    if (!next) {
+      removed.push(name);
+    } else if (JSON.stringify(next) !== JSON.stringify(config)) {
+      changed.push(name);
+    }
+  }
+
+  // Update the configs map in place (callers hold a reference to it)
+  configs.clear();
+  for (const [name, config] of newConfigs.entries()) {
+    configs.set(name, config);
+  }
+
+  for (const conn of connectionPool.listConnections()) {
+    if (removed.includes(conn.server) || changed.includes(conn.server)) {
+      await connectionPool.disconnect(conn.server, conn.connId);
+    }
+  }
+
+  return { removed, changed };
+}
+
+// In-flight auto reloads, so concurrent commands share one reload
+const pendingReloads = new WeakMap<ConfigDiscovery, Promise<unknown>>();
+
+/**
+ * Reload config if any config file changed since it was loaded. The check only stats files.
+ */
+export async function reloadConfigsIfChanged(
+  configs: Map<string, any>,
+  configDiscovery: ConfigDiscovery,
+  connectionPool: ConnectionPool
+): Promise<void> {
+  let pending = pendingReloads.get(configDiscovery);
+  if (!pending) {
+    if (!configDiscovery.hasChanged()) return;
+    pending = reloadConfigs(configs, configDiscovery, connectionPool)
+      .finally(() => pendingReloads.delete(configDiscovery));
+    pendingReloads.set(configDiscovery, pending);
+  }
+  await pending;
+}
+
+/**
+ * Reload command - reload config from disk and disconnect removed and changed servers
  */
 async function executeReloadCommand(
   args: ReloadCommandArgs,
@@ -1777,7 +1836,7 @@ async function executeReloadCommand(
 ): Promise<CommandResult> {
   const { connectionPool, configs, configDiscovery } = options;
 
-  if (!connectionPool || !configs) {
+  if (!connectionPool || !configs || !configDiscovery) {
     return {
       success: false,
       error: 'Connection pool or configs not available. This command requires daemon or MCP mode.',
@@ -1786,45 +1845,20 @@ async function executeReloadCommand(
   }
 
   try {
-    const ctx = getContext(options);
-
-    // Always create a fresh ConfigDiscovery to ensure clean state
-    const discovery = new ConfigDiscovery({
-      configFile: ctx.configFile,
-      verbose: ctx.verbose,
-    });
-
-    // Reload configs from disk (cwd=undefined to avoid project-specific paths)
-    const newConfigs = await discovery.loadConfigs();
-
-    // Get current active connections
-    const activeConnections = connectionPool.listConnections();
-
-    // Find servers to disconnect (in active connections but not in new config)
-    const serversToDisconnect: string[] = [];
-    for (const conn of activeConnections) {
-      if (!newConfigs.has(conn.server)) {
-        serversToDisconnect.push(conn.server);
-      }
-    }
-
-    // Disconnect removed servers
-    for (const server of serversToDisconnect) {
-      await connectionPool.disconnect(server);
-    }
-
-    // Update the configs map (clear and repopulate to handle removals)
-    configs.clear();
-    for (const [name, config] of newConfigs.entries()) {
-      configs.set(name, config);
-    }
+    const before = new Set(connectionPool.listConnections().map(c => c.server));
+    const { removed, changed } = await reloadConfigs(configs, configDiscovery, connectionPool);
+    const droppedRemoved = removed.filter(s => before.has(s));
+    const droppedChanged = changed.filter(s => before.has(s));
 
     // Build result message
     const lines: string[] = [];
-    lines.push(`Config reloaded: ${newConfigs.size} server(s) configured`);
+    lines.push(`Config reloaded: ${configs.size} server(s) configured`);
 
-    if (serversToDisconnect.length > 0) {
-      lines.push(`Disconnected ${serversToDisconnect.length} removed server(s): ${serversToDisconnect.join(', ')}`);
+    if (droppedRemoved.length > 0) {
+      lines.push(`Disconnected ${droppedRemoved.length} removed server(s): ${droppedRemoved.join(', ')}`);
+    }
+    if (droppedChanged.length > 0) {
+      lines.push(`Disconnected ${droppedChanged.length} changed server(s): ${droppedChanged.join(', ')}`);
     }
 
     // Show current connection status

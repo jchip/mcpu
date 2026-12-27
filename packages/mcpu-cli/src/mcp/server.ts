@@ -13,6 +13,7 @@ import express from "express";
 import type { Server as HttpServer } from "node:http";
 import { z } from "zod";
 import { coreExecute } from "../core/core.ts";
+import { reloadConfigsIfChanged } from "../core/executor.ts";
 import { ConnectionPool } from "../daemon/connection-pool.ts";
 import { ConfigDiscovery } from "../config.ts";
 import { VERSION } from "../version.ts";
@@ -237,6 +238,11 @@ Commands: argv=[cmd, ...args], params={}
         projectDir: z.string().optional(),
       },
       async ({ argv, params, batch, cwd, projectDir }) => {
+        // Pick up config file edits (stat only unless a file changed)
+        if (this.configDiscovery) {
+          await reloadConfigsIfChanged(this.configs, this.configDiscovery, this.pool);
+        }
+
         // Handle status command internally
         if (argv[0] === "status") {
           const status = {

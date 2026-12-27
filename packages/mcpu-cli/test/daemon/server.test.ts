@@ -36,6 +36,7 @@ vi.mock('../../src/config.js', () => ({
       ])
     ),
     getGlobalConfig: vi.fn().mockReturnValue({}),
+    hasChanged: vi.fn().mockReturnValue(false),
     getAutoSaveConfig: vi.fn().mockReturnValue({
       enabled: false,
       thresholdSize: 10240,
@@ -1026,15 +1027,11 @@ describe('Daemon Server', () => {
       configs.set('anotherServer', { command: 'old-command', args: [] });
       configs.set('remote', { type: 'http', url: 'https://mcp.example.test/mcp' });
       const discovery = (daemonServer as any).configDiscovery;
-      const { ConfigDiscovery } = await import('../../src/config.js');
-      vi.mocked(ConfigDiscovery).mockImplementationOnce(() => ({
-        ...discovery,
-        loadConfigs: vi.fn().mockResolvedValue(new Map<string, MCPServerConfig>([
-          ['testServer', { command: 'test-command', args: ['--arg1'] }],
-          ['anotherServer', { command: 'another-command', args: [] }],
-          ['remote', { type: 'http', url: 'https://mcp.example.test/mcp' }],
-        ])),
-      }) as any);
+      discovery.reload = vi.fn().mockResolvedValue(new Map<string, MCPServerConfig>([
+        ['testServer', { command: 'test-command', args: ['--arg1'] }],
+        ['anotherServer', { command: 'another-command', args: [] }],
+        ['remote', { type: 'http', url: 'https://mcp.example.test/mcp' }],
+      ]));
       pool.listConnections.mockReturnValue([
         { id: 1, server: 'testServer' }, { id: 2, server: 'anotherServer' }, { id: 3, server: 'remote' },
       ]);

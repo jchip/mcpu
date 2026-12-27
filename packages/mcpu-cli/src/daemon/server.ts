@@ -8,7 +8,7 @@ import { type Logger } from './logger.ts';
 import { formatMcpResponse, autoSaveResponse } from '../formatters.ts';
 import type { CommandResult } from '../types/result.ts';
 import { getErrorMessage } from '../utils/error.ts';
-import { executeCommand } from '../core/executor.ts';
+import { executeCommand, reloadConfigsIfChanged } from '../core/executor.ts';
 import { getAuthStatus, logout } from '../auth.ts';
 import { activityLog, recordActivity } from './activity.ts';
 
@@ -245,6 +245,18 @@ export class DaemonServer {
   private setupMiddleware(): void {
     this.app.use(express.json());
 
+    // Pick up config file edits before handling a request (stat only unless a file changed)
+    this.app.use(async (req, _res, next) => {
+      if (req.path !== '/health' && !req.path.startsWith('/api/daemon')) {
+        try {
+          await reloadConfigsIfChanged(this.configs, this.configDiscovery, this.pool);
+        } catch (error) {
+          this.log('warn', 'Config auto-reload failed', { error: getErrorMessage(error) });
+        }
+      }
+      next();
+    });
+
     // Request logging
     if (this.options.verbose) {
       this.app.use((req, _res, next) => {
@@ -295,6 +307,8 @@ export class DaemonServer {
     this.app.post('/api/daemon/_reload', async (_req: Request, res: Response) => {
       try {
         const before = new Map(this.configs);
+        // Snapshot first: reload itself closes connections of changed servers
+        const connected = new Set(this.pool.listConnections().map(c => c.server));
         const result = await executeCommand('reload', {}, {
           config: this.options.config,
           verbose: this.options.verbose,
@@ -308,7 +322,7 @@ export class DaemonServer {
         }
 
         const dropped: string[] = [];
-        for (const server of new Set(this.pool.listConnections().map(c => c.server))) {
+        for (const server of connected) {
           const config = this.configs.get(server);
           if (!config) continue;
           if (isHttpConfig(config) || JSON.stringify(config) !== JSON.stringify(before.get(server))) {

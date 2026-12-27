@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
-import { existsSync } from 'fs';
+import { existsSync, statSync } from 'fs';
 import { ZodError } from 'zod';
 import { ProjectMCPConfigSchema, type MCPServerConfig, isStdioConfig, type StdioConfig, type ServerAutoSaveConfig, type ToolAutoSaveConfig, type CollapseOptionalsConfig, type ContextKeywords } from './types.ts';
 
@@ -97,6 +97,19 @@ export function resolveAutoSave(
 }
 
 /**
+ * Stat fingerprint of a config file: inode, size and mtime in ns, following symlinks.
+ * The inode catches saves done as temp file + rename.
+ */
+function fingerprintFile(filepath: string): string {
+  try {
+    const st = statSync(filepath, { bigint: true, throwIfNoEntry: false });
+    return st ? `${st.ino}:${st.size}:${st.mtimeNs}` : 'missing';
+  } catch {
+    return 'missing';
+  }
+}
+
+/**
  * Extended server config with autoSaveResponse
  */
 export type ExtendedServerConfig = MCPServerConfig & {
@@ -122,6 +135,9 @@ export class ConfigDiscovery {
   private _contextKeywords?: ContextKeywords; // Global default keywords for auto-detection
   private _workspaceDir?: string; // Workspace root directory (fixed path)
   private _autoDetectWorkspaceDir?: boolean; // Auto-detect workspace dir from projectDir
+  private loadedCwd?: string; // Working dir of the last loadConfigs
+  private sources: string[] = []; // Config files checked by the last loadConfigs
+  private fingerprints: string[] = []; // Stat fingerprint of each source at load time
   private options: {
     configFile?: string;
     verbose?: boolean;
@@ -156,6 +172,11 @@ export class ConfigDiscovery {
       join(configHome, 'mcpu', 'config.json'),
     ];
 
+    this.loadedCwd = workingDir;
+    this.sources = sources.filter((s): s is string => !!s);
+    // Fingerprint before reading so an edit during the read shows up as a change later
+    this.fingerprints = this.sources.map(fingerprintFile);
+
     // Load in reverse order so higher priority overwrites lower
     for (const source of sources.reverse()) {
       if (!source || !existsSync(source)) continue;
@@ -178,6 +199,24 @@ export class ConfigDiscovery {
       }
     }
 
+    return this.configs;
+  }
+
+  /**
+   * Check whether any config file changed since the last load. Only stats files, no reads.
+   */
+  hasChanged(): boolean {
+    return this.sources.some((source, i) => fingerprintFile(source) !== this.fingerprints[i]);
+  }
+
+  /**
+   * Re-read the same config files as the last load, replacing all loaded state.
+   * Returns the new server configs.
+   */
+  async reload(): Promise<Map<string, ExtendedServerConfig>> {
+    const fresh = new ConfigDiscovery(this.options);
+    await fresh.loadConfigs(this.loadedCwd);
+    Object.assign(this, fresh);
     return this.configs;
   }
 
