@@ -3,7 +3,7 @@
 use rune::{El, col, row, text};
 use rune_kit::{Badge, BadgeVariant, Kit};
 
-use super::{card, choice, muted, note, scroll_body, search_box};
+use super::{choice, muted, note, scroll_body, search_box};
 use crate::activity::ActivityEvent;
 use crate::format::clock;
 use crate::state::State;
@@ -15,20 +15,21 @@ const SHOWN: usize = 300;
 pub fn view(s: &State, k: &Kit) -> El {
     let search = search_box(k, "activity-search", "Search tool, server or message", &s.activity_search, |s| &mut s.activity_search).w(320.0);
     let mut servers = row().key("filter-server").flex_wrap().gap(6.0).items_center().child(text("Server").font(k.ty.small_medium).color(k.c.text_faint).w(50.0));
-    servers = servers.child(choice("All", s.filter_server.is_none()).on_press(|s: &mut State| s.filter_server = None).build(k));
+    servers = servers.child(choice(k, "All", s.filter_server.is_none()).on_press(|s: &mut State| s.filter_server = None).build(k));
     for name in s.activity.servers() {
         let on = s.filter_server.as_deref() == Some(name.as_str());
         let label = name.clone();
-        servers = servers.child(choice(&label, on).on_press(move |s: &mut State| s.filter_server = Some(name.clone())).build(k));
+        servers = servers.child(choice(k, &label, on).on_press(move |s: &mut State| s.filter_server = Some(name.clone())).build(k));
     }
     let mut kinds = row().key("filter-type").flex_wrap().gap(6.0).items_center().child(text("Type").font(k.ty.small_medium).color(k.c.text_faint).w(50.0));
-    kinds = kinds.child(choice("All", s.filter_kind.is_none()).on_press(|s: &mut State| s.filter_kind = None).build(k));
+    kinds = kinds.child(choice(k, "All", s.filter_kind.is_none()).on_press(|s: &mut State| s.filter_kind = None).build(k));
     for kind in KINDS {
         let on = s.filter_kind.as_deref() == Some(kind);
-        kinds = kinds.child(choice(kind, on).on_press(move |s: &mut State| s.filter_kind = Some(kind.to_owned())).build(k));
+        kinds = kinds.child(choice(k, kind, on).on_press(move |s: &mut State| s.filter_kind = Some(kind.to_owned())).build(k));
     }
 
-    let mut list = scroll_body("activity-list").gap(4.0);
+    // One white panel with a divider between rows, like a table.
+    let mut list = k.elevate(scroll_body("activity-list").gap(0.0).radius(k.radius.lg).fill(k.c.bg_base), &k.elevation.raised);
     let mut shown = 0;
     for event in s.activity.filtered(s.filter_server.as_deref(), s.filter_kind.as_deref(), &s.activity_search.text).take(SHOWN) {
         list = list.child(event_row(k, event));
@@ -42,7 +43,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         } else {
             "No events match."
         };
-        list = list.child(muted(k, msg).key("activity-empty"));
+        list = list.child(muted(k, msg).padding(14.0).key("activity-empty"));
     }
     let source = format!("Tailing {}", s.paths.tilde(&s.activity_dir().join(crate::activity::FILE)));
     col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(note(k, source).key("activity-source")).child(search).child(servers).child(kinds).child(list)
@@ -73,5 +74,5 @@ fn event_row(k: &Kit, e: &ActivityEvent) -> El {
     if let Some(msg) = &e.message {
         line = line.child(text(msg.clone()).font(k.ty.small).color(c.text_muted).grow(1.0).shrink().truncate().selectable(true).key(format!("event-message-{}", e.seq)));
     }
-    card(k).key(format!("event-{}", e.seq)).py(6.0).child(line)
+    row().key(format!("event-{}", e.seq)).w_full().px(14.0).py(8.0).border_sides([0.0, 0.0, 1.0, 0.0], c.border_muted).child(line)
 }

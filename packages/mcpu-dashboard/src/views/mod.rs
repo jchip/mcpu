@@ -9,7 +9,7 @@ mod servers;
 mod settings;
 mod tools;
 
-use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, icon, row, text};
+use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, TextStyle, Tx, col, icon, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonMetrics, ButtonVariant, Callout, ControlSize, Kit, TextArea, TextAreaMetrics, TextInput};
 
@@ -37,7 +37,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .w_full()
                 .items_center()
                 .gap(12.0)
-                .child(text(title).font(k.ty.body_medium).color(k.c.text_base))
+                .child(text(title).font(TextStyle::new(18.0, 600.0).lh(24.0)).color(k.c.text_base))
                 .child(
                     text(match &s.active {
                         Some(e) => format!("{} · {}", e.target.name(), e.target.location(&s.paths)),
@@ -54,7 +54,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         main = main.child(error_callout(s, &k, "Action failed", notice).on_close(|s: &mut State| s.notice = None).build(&k).key("notice"));
     }
     let main = main.child(body);
-    row().key("root").w_full().h_full().fill(k.c.bg_base).child(nav::sidebar(s, &k)).child(main)
+    row().key("root").w_full().h_full().fill(k.c.page).child(nav::sidebar(s, &k, cx.titlebar_inset())).child(main)
 }
 
 /// A scrolling column that fills the rest of the main pane.
@@ -113,9 +113,20 @@ pub(crate) fn mono(k: &Kit, s: impl Into<String>) -> El {
     text(s.into()).font(k.ty.mono).color(k.c.text_base).selectable(true).wrap()
 }
 
-/// A bordered surface for one item.
+/// A raised surface for one item: white on the gray page.
 pub(crate) fn card(k: &Kit) -> El {
-    col().w_full().padding(14.0).gap(8.0).radius(k.radius.lg).fill(k.c.layer_01).border(1.0, k.c.border_muted)
+    k.elevate(col().w_full().padding(14.0).gap(10.0).radius(k.radius.lg).fill(k.c.bg_base), &k.elevation.raised)
+}
+
+/// The fill of a selected list or nav item: a light tint of the accent.
+pub(crate) fn selected_fill(k: &Kit) -> Color {
+    k.c.bg_accent.alpha(if k.dark { 0.22 } else { 0.14 })
+}
+
+/// A small solid accent button: the one action a card wants you to take.
+pub(crate) fn primary(k: &Kit, label: &str) -> Button {
+    let (fill, ink) = (k.c.bg_accent, Color::WHITE);
+    Button::new(label.to_owned()).variant(ButtonVariant::Contrast).control_size(ControlSize::Small).skin_with(move |s| s.fill(fill).ink(ink).icon(ink))
 }
 
 /// A callout for something that failed to load.
@@ -159,12 +170,14 @@ pub(crate) fn json_area(k: &Kit, edit: &TextEdit, label: &str, rows: usize, lens
     TextArea::new(edit).label(label.to_owned()).rows(rows).width(None).return_inserts_newline(true).spans(spans.to_vec()).on_edit_opt(lens).build(&mono_kit)
 }
 
-/// A small toggle button for filters and enum choices.
-pub(crate) fn choice(label: &str, on: bool) -> Button {
-    Button::new(label.to_owned())
-        .variant(if on { ButtonVariant::Contrast } else { ButtonVariant::Outline })
-        .control_size(ControlSize::Small)
-        .pressed(on)
+/// A small toggle button for filters and enum choices. The chosen one is accent tinted.
+pub(crate) fn choice(k: &Kit, label: &str, on: bool) -> Button {
+    let b = Button::new(label.to_owned()).variant(ButtonVariant::Outline).control_size(ControlSize::Small).pressed(on);
+    if !on {
+        return b;
+    }
+    let (fill, ink, ring) = (selected_fill(k), k.c.text_accent, k.c.bg_accent.alpha(0.5));
+    b.skin_with(move |s| s.fill(fill).ink(ink).icon(ink).ring(Some((1.0, ring))).shadows(vec![]))
 }
 
 #[cfg(test)]

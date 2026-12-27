@@ -43,8 +43,8 @@ pub fn view(s: &State, e: &Editor, k: &Kit) -> El {
         .child(text(title).font(k.ty.body_medium).color(k.c.text_base))
         .child(el().grow(1.0))
         .child(Switch::new(s.reveal).standard().label("Show secrets").on_toggle(|s: &mut State| s.toggle_reveal()).build(k).key("editor-reveal").mr(6.0))
-        .child(choice("Form", !e.raw).on_press(|s: &mut State| toggle(s, false)).build(k).key("editor-form"))
-        .child(choice("JSON", e.raw).on_press(|s: &mut State| toggle(s, true)).build(k).key("editor-json"));
+        .child(choice(k, "Form", !e.raw).on_press(|s: &mut State| toggle(s, false)).build(k).key("editor-form"))
+        .child(choice(k, "JSON", e.raw).on_press(|s: &mut State| toggle(s, true)).build(k).key("editor-json"));
     let mut c = card(k).key("editor").gap(14.0).child(head).child(file_choice(s, e, k));
     c = c.child(labeled(k, "Name", input(k, "editor-name", "Name", "github", &e.name, |s| ed(s).map(|e| &mut e.name))));
     if e.original.as_ref().is_some_and(|o| *o != e.name.text) {
@@ -81,7 +81,7 @@ fn file_choice(s: &State, e: &Editor, k: &Kit) -> El {
     }
     let mut r = row().key("editor-file").flex_wrap().gap(6.0).items_center().child(text("Save to").font(k.ty.small_medium).color(k.c.text_faint));
     for (i, f) in e.files.iter().enumerate() {
-        r = r.child(choice(&s.paths.tilde(f), e.file == i).on_press(move |s: &mut State| {
+        r = r.child(choice(k, &s.paths.tilde(f), e.file == i).on_press(move |s: &mut State| {
             if let Some(e) = ed(s) {
                 e.pick_file(i);
             }
@@ -93,7 +93,7 @@ fn file_choice(s: &State, e: &Editor, k: &Kit) -> El {
 fn form(e: &Editor, k: &Kit) -> El {
     let mut kinds = row().gap(6.0);
     for (kind, label) in KINDS {
-        kinds = kinds.child(choice(label, e.kind == kind).on_press(move |s: &mut State| {
+        kinds = kinds.child(choice(k, label, e.kind == kind).on_press(move |s: &mut State| {
             if let Some(e) = ed(s) {
                 e.kind = kind;
             }
@@ -184,7 +184,7 @@ fn oauth(e: &Editor, k: &Kit) -> El {
         .child(oauth_field(k, "editor-redirect", "Redirect URI", "http://127.0.0.1:47613/callback", &o.redirect_uri, |o| &mut o.redirect_uri));
     let mut methods = row().gap(6.0);
     for m in AUTH_METHODS {
-        methods = methods.child(choice(m, o.method == Some(m)).on_press(move |s: &mut State| {
+        methods = methods.child(choice(k, m, o.method == Some(m)).on_press(move |s: &mut State| {
             if let Some(o) = ed(s).and_then(|e| e.oauth.as_mut()) {
                 o.method = if o.method == Some(m) { None } else { Some(m) };
             }

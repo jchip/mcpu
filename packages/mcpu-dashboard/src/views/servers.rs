@@ -3,7 +3,7 @@
 use rune::{El, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Kit, Switch};
 
-use super::{card, choice, copy_button, hint, load_error, mono, muted, note, scroll_body, search_box};
+use super::{card, choice, copy_button, hint, load_error, mono, muted, note, primary, scroll_body, search_box};
 use crate::config::{ServerConfig, Transport};
 use crate::editor::Deleting;
 use crate::format::{duration, now_ms, parse_iso, shown};
@@ -20,10 +20,10 @@ pub fn view(s: &State, k: &Kit) -> El {
         .items_center()
         .gap(6.0)
         .child(search_box(k, "server-search", "Search name, URL or command", &s.server_search, |s| &mut s.server_search).w(280.0).shrink().min_w(120.0).mr(6.0))
-        .child(choice("All", s.server_filter.is_none()).on_press(|s: &mut State| s.server_filter = None).build(k).key("server-filter-all"));
+        .child(choice(k, "All", s.server_filter.is_none()).on_press(|s: &mut State| s.server_filter = None).build(k).key("server-filter-all"));
     for (filter, label) in SERVER_FILTERS {
         let key = format!("server-filter-{}", label.to_lowercase().replace(' ', "-"));
-        toolbar = toolbar.child(choice(label, s.server_filter == Some(filter)).on_press(move |s: &mut State| s.server_filter = Some(filter)).build(k).key(key));
+        toolbar = toolbar.child(choice(k, label, s.server_filter == Some(filter)).on_press(move |s: &mut State| s.server_filter = Some(filter)).build(k).key(key));
     }
     let toolbar = toolbar
         .child(el().grow(1.0))
@@ -56,14 +56,16 @@ pub fn view(s: &State, k: &Kit) -> El {
 
 fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     let c = &k.c;
-    let mut head = row()
-        .w_full()
-        .items_center()
-        .gap(8.0)
-        .child(text(server.name.clone()).font(k.ty.ui_medium).color(c.text_base).selectable(true))
-        .child(Badge::new(server.kind()).variant(BadgeVariant::Subtle).build(k))
-        .child(note(k, format!("from {}", s.paths.tilde(&server.source))).shrink().truncate())
-        .child(el().grow(1.0));
+    let mut head = row().w_full().items_center().gap(8.0).child(text(server.name.clone()).font(k.ty.body_medium).color(c.text_base).selectable(true));
+    if let Some((url, _)) = server.oauth_target() {
+        head = head.child(auth_badge(s, k, &server.name, url));
+    }
+    head = head.child(Badge::new(server.kind()).variant(BadgeVariant::Subtle).build(k));
+    // With one config file every server comes from it, so the source only shows with several.
+    if s.active.as_ref().is_some_and(|a| a.sources.len() > 1) {
+        head = head.child(note(k, format!("from {}", s.paths.tilde(&server.source))).shrink().truncate());
+    }
+    head = head.child(el().grow(1.0));
     if let Some((url, _)) = server.oauth_target() {
         head = auth_controls(s, k, &server.name, url, head);
     } else if matches!(server.transport, Transport::Http { .. }) {
@@ -71,19 +73,25 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     }
     let (edit, delete) = (server.name.clone(), server.name.clone());
     head = head
-        .child(small("Edit", ButtonVariant::Ghost).on_press(move |s: &mut State| s.open_edit(&edit)).build(k).key(format!("edit-{}", server.name)))
-        .child(small("Delete", ButtonVariant::Ghost).on_press(move |s: &mut State| s.ask_delete(&delete)).build(k).key(format!("delete-{}", server.name)));
+        .child(small("Edit", ButtonVariant::GhostMuted).on_press(move |s: &mut State| s.open_edit(&edit)).build(k).key(format!("edit-{}", server.name)))
+        .child(small("Delete", ButtonVariant::GhostMuted).on_press(move |s: &mut State| s.ask_delete(&delete)).build(k).key(format!("delete-{}", server.name)));
 
     let (headers, env) = match &server.transport {
         Transport::Stdio { env, .. } => (None, Some(env)),
         Transport::Http { headers, .. } => (Some(headers), None),
         Transport::WebSocket { .. } => (None, None),
     };
+    // The URL or command sits in a gray well, so it reads as data apart from the header.
     let target = row()
         .w_full()
         .gap(6.0)
         .items_center()
-        .child(mono(k, server.target()).color(c.text_muted).wrap_anywhere().shrink().min_w(0.0).key(format!("target-{}", server.name)))
+        .pl(10.0)
+        .pr(4.0)
+        .py(4.0)
+        .radius(k.radius.md)
+        .fill(c.page)
+        .child(mono(k, server.target()).wrap_anywhere().grow(1.0).shrink().min_w(0.0).key(format!("target-{}", server.name)))
         .child(copy_button(s, k, &format!("copy-target-{}", server.name), &server.target()));
     let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(target);
     if let Some((url, _)) = server.oauth_target()
@@ -185,7 +193,20 @@ fn small(label: &str, variant: ButtonVariant) -> Button {
     Button::new(label.to_owned()).variant(variant).control_size(ControlSize::Small)
 }
 
-/// Login state badge and buttons for a server that can log in.
+/// Login state badge, shown next to the server's name.
+fn auth_badge(s: &State, k: &Kit, server: &str, url: &str) -> El {
+    let badge = match s.login_state(server, url) {
+        LoginState::LoggedIn => Badge::new("Logged in").variant(BadgeVariant::Success),
+        LoginState::Expired => Badge::new("Expired").variant(BadgeVariant::Warning),
+        LoginState::Checking => Badge::new("Checking…").variant(BadgeVariant::Subtle),
+        LoginState::Open => Badge::new("No login needed").variant(BadgeVariant::Success),
+        LoginState::Unreachable => Badge::new("Unreachable").variant(BadgeVariant::Warning),
+        LoginState::LoggedOut => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
+    };
+    badge.build(k).key(format!("auth-state-{server}"))
+}
+
+/// Expiry and login buttons for a server that can log in.
 fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> El {
     let state = s.login_state(server, url);
     let expires = s.auth_meta(server, url).filter(|m| m.logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
@@ -194,16 +215,6 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         let when = if t <= now { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
         head = head.child(note(k, when).key(format!("expiry-{server}")));
     }
-    let badge = match state {
-        LoginState::LoggedIn => Badge::new("Logged in").variant(BadgeVariant::Success),
-        LoginState::Expired => Badge::new("Expired").variant(BadgeVariant::Warning),
-        LoginState::Checking => Badge::new("Checking…").variant(BadgeVariant::Subtle),
-        LoginState::Open => Badge::new("No login needed").variant(BadgeVariant::Success),
-        LoginState::Unreachable => Badge::new("Unreachable").variant(BadgeVariant::Warning),
-        LoginState::LoggedOut => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
-    };
-    head = head.child(badge.build(k).key(format!("auth-state-{server}")));
-
     let (name, key) = (server.to_owned(), format!("auth-{server}"));
     if let Some(job) = s.auth_job(server, url) {
         let label = match job.action {
@@ -222,7 +233,7 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         if state == LoginState::Expired {
             let n = name.clone();
             head = head.child(
-                small("Refresh", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&n, AuthAction::Refresh)).build(k).key(format!("refresh-{server}")),
+                primary(k, "Refresh").on_press(move |s: &mut State| s.start_auth(&n, AuthAction::Refresh)).build(k).key(format!("refresh-{server}")),
             );
         }
         return head.child(small("Log out", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout)).build(k).key(key));
@@ -235,5 +246,5 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         }
         _ => {}
     }
-    head.child(small("Log in", ButtonVariant::Contrast).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Login)).build(k).key(key))
+    head.child(primary(k, "Log in").on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Login)).build(k).key(key))
 }

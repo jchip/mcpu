@@ -68,7 +68,7 @@ fn group_header(k: &Kit, key: &'static str, title: &str, count: usize, open: boo
         .on_press(move |s: &mut State| s.toggle_group(key))
         .child(icon(if open { &glyphs::CHEVRON_DOWN } else { &glyphs::CHEVRON_RIGHT }, 16.0).color(c.icon_muted))
         .child(text(title.to_owned()).font(k.ty.small_medium).color(c.text_base).grow(1.0))
-        .child(text(count.to_string()).font(k.ty.small_medium).color(c.text_muted).px(7.0).radius(8.0).fill(c.layer_03).key(format!("group-count-{key}")))
+        .child(text(count.to_string()).font(k.ty.small_medium).color(c.text_muted).px(7.0).radius(8.0).fill(c.layer_02).key(format!("group-count-{key}")))
 }
 
 /// One config target. The selected one is a raised card with a check: the config the views show.
@@ -95,7 +95,7 @@ fn config_row(s: &State, k: &Kit, i: usize, e: &ConfigEntry) -> El {
         .gap(4.0)
         .radius(k.radius.md)
         .fill(if selected { c.bg_base } else { Color::TRANSPARENT })
-        .border(1.0, if selected { c.border_strong } else { Color::TRANSPARENT })
+        .border(1.0, if selected { c.border_base } else { Color::TRANSPARENT })
         .hover_fill(if selected { c.bg_base } else { c.hover })
         .on_press(move |s: &mut State| s.select_config(i))
         .child(mark)
@@ -133,7 +133,6 @@ pub fn add_controls(s: &State, k: &Kit) -> El {
         .w_full()
         .padding(12.0)
         .gap(8.0)
-        .fill(k.c.layer_02)
         .border_sides([1.0, 0.0, 0.0, 0.0], k.c.border_base)
         .child(text("Add config").font(k.ty.small_medium).color(k.c.text_muted).text_case(TextCase::Uppercase).px(6.0))
         .child(row().w_full().gap(6.0).items_center().child(input).child(

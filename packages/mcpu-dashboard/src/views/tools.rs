@@ -5,7 +5,7 @@ use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
 
 use super::fence::{doc_preview, prep_doc};
-use super::{choice, copy_button, hint, json_area, load_error, mono, muted, note, search_box};
+use super::{choice, copy_button, hint, json_area, load_error, mono, muted, note, primary, search_box, selected_fill};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::{State, is_web_link};
@@ -43,9 +43,9 @@ fn pane(k: &Kit, key: &str, width: Option<f32>) -> El {
         .padding(8.0)
         .gap(2.0)
         .radius(k.radius.lg)
-        .fill(k.c.layer_01)
-        .border(1.0, k.c.border_muted)
+        .fill(k.c.bg_base)
         .scroll(ScrollSpec { stick_bottom: false });
+    let p = k.elevate(p, &k.elevation.raised);
     match width {
         Some(w) => p.w(w),
         None => p.grow(1.0).min_w(0.0),
@@ -65,9 +65,9 @@ fn list_item(k: &Kit, key: String, label: &str, selected: bool) -> El {
         .px(8.0)
         .radius(k.radius.md)
         .items_center()
-        .fill(if selected { c.layer_03 } else { Color::TRANSPARENT })
-        .hover_fill(if selected { c.layer_03 } else { c.hover })
-        .child(text(label.to_owned()).font(k.ty.ui).color(if selected { c.text_base } else { c.text_muted }).shrink().truncate())
+        .fill(if selected { selected_fill(k) } else { Color::TRANSPARENT })
+        .hover_fill(if selected { selected_fill(k) } else { c.hover })
+        .child(text(label.to_owned()).font(if selected { k.ty.ui_medium } else { k.ty.ui }).color(if selected { c.text_base } else { c.text_muted }).shrink().truncate())
 }
 
 fn server_list(s: &State, k: &Kit) -> El {
@@ -135,15 +135,8 @@ fn detail(s: &State, k: &Kit) -> El {
     }
     p = p.child(form_view(s, k, tool, form));
 
-    let mut actions = row().gap(8.0).items_center().child(
-        Button::new(if s.running { "Running…" } else { "Run" })
-            .variant(if s.running { ButtonVariant::Loading } else { ButtonVariant::Submit })
-            .disabled(s.running)
-            .control_size(ControlSize::Small)
-            .on_press(|s: &mut State| s.execute())
-            .build(k)
-            .key("run"),
-    );
+    let run = if s.running { Button::new("Running…").variant(ButtonVariant::Loading).control_size(ControlSize::Small) } else { primary(k, "Run") };
+    let mut actions = row().gap(8.0).items_center().child(run.disabled(s.running).on_press(|s: &mut State| s.execute()).build(k).key("run"));
     if s.running {
         actions = actions.child(cancel_button(s, k, "cancel-run"));
     }
@@ -298,7 +291,7 @@ fn field_view(k: &Kit, i: usize, f: &Field) -> El {
             for (j, v) in values.iter().enumerate() {
                 let on = f.choice == Some(j);
                 r = r.child(
-                    choice(&value_text(v), on)
+                    choice(k, &value_text(v), on)
                         .on_press(move |s: &mut State| {
                             if let Some(field) = s.form.as_mut().and_then(|f| f.fields.get_mut(i)) {
                                 field.choice = if field.choice == Some(j) { None } else { Some(j) };
