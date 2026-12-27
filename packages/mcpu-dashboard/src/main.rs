@@ -284,6 +284,10 @@ fn new_state() -> State {
 }
 
 fn main() {
+    // Dock and app-switcher icon; a headless run ignores it.
+    if let Err(e) = rune::set_app_icon(include_bytes!("../assets/icon-512.png").as_slice()) {
+        eprintln!("mcpu-dashboard: app icon: {e}");
+    }
     let spec = AppSpec {
         scenes: SCENES,
         setup: Some(setup),

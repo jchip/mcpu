@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- mcpu at 16 and 32 px: fewer pins, heavier strokes, no tail on the micro sign. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f3f46"/>
+      <stop offset="1" stop-color="#18181b"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(100 100) scale(8.24)">
+    <rect width="100" height="100" rx="22.5" fill="url(#tile)"/>
+    <path d="M40 12V22M60 12V22M40 78V88M60 78V88M12 40H22M12 60H22M78 40H88M78 60H88" stroke="#f59e0b" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <rect x="22" y="22" width="56" height="56" rx="10" fill="#111827" stroke="#f59e0b" stroke-width="7"/>
+    <path d="M40 36V70M40 50C40 61 60 61 60 50V36" stroke="#fef3c7" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>

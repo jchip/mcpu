@@ -146,3 +146,4 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - `src/fixtures.rs`: the fixture home, fake CLI and fake OAuth for tests and scenes.
 - `src/form.rs`, `src/format.rs`: schema form, masking and times.
 - `src/views/`: one file per view.
+- `assets/`: the app icon. `icon.svg` is the master on the macOS icon grid, `icon-small.svg` the simpler 16 and 32 px version. `icon-512.png` is the Dock icon `main` sets at startup, and `mcpu.icns` is for an app bundle. Render the PNGs from the SVGs with a browser (ImageMagick drops the gradients and shadows), then build the `.icns` with `iconutil`.
