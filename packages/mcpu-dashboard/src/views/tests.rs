@@ -171,9 +171,19 @@ type Runs = Arc<Mutex<Vec<Vec<String>>>>;
 struct Recorder(Runs);
 
 impl Runner for Recorder {
-    fn run(&self, program: &std::path::Path, args: &[String], cwd: &std::path::Path, limit: &Limit) -> Result<Output, Fail> {
+    fn run(&self, program: &std::path::Path, args: &[String], cwd: &std::path::Path, limit: &Limit, login_env: bool) -> Result<Output, Fail> {
         self.0.lock().unwrap().push(args.to_vec());
-        FakeCli.run(program, args, cwd, limit)
+        FakeCli.run(program, args, cwd, limit, login_env)
+    }
+}
+
+/// The fixture CLI, keeping each run's `login_env`.
+struct EnvRecorder(Arc<Mutex<Vec<bool>>>);
+
+impl Runner for EnvRecorder {
+    fn run(&self, program: &std::path::Path, args: &[String], cwd: &std::path::Path, limit: &Limit, login_env: bool) -> Result<Output, Fail> {
+        self.0.lock().unwrap().push(login_env);
+        FakeCli.run(program, args, cwd, limit, login_env)
     }
 }
 
@@ -445,6 +455,21 @@ fn auto_refresh_switches_per_login_and_in_settings() {
     press(&mut rt, "tab-settings");
     press(&mut rt, "auto-refresh-default");
     assert!(!rt.state.settings.auto_refresh());
+}
+
+#[test]
+fn login_shell_env_switch_reaches_each_mcpu_run() {
+    let flags: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let mut s = State::with_runner(Box::new(EnvRecorder(Arc::clone(&flags))));
+    s.refresh_tools("atlassian".into());
+    let mut rt = Runtime::new(s, super::view, (1180.0, 2400.0), Env { system_dark: false, scale: 1.0 });
+    rt.frame(0.0);
+    assert!(rt.state.settings.login_shell_env(), "on by default");
+    press(&mut rt, "tab-settings");
+    press(&mut rt, "login-shell-env");
+    assert!(!rt.state.settings.login_shell_env());
+    rt.state.refresh_tools("atlassian".into());
+    assert_eq!(*flags.lock().unwrap(), [true, false]);
 }
 
 /// Focuses a field by pressing it, then types `text`; `\n` is the Return key.

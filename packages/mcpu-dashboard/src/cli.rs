@@ -88,7 +88,8 @@ impl Limit {
 
 /// Starts a process and waits for it. Tests swap in a fake.
 pub trait Runner: Send + Sync {
-    fn run(&self, program: &Path, args: &[String], cwd: &Path, limit: &Limit) -> Result<Output, Fail>;
+    /// `login_env` adds the login shell's environment to the process.
+    fn run(&self, program: &Path, args: &[String], cwd: &Path, limit: &Limit, login_env: bool) -> Result<Output, Fail>;
 }
 
 const TICK: Duration = Duration::from_millis(20);
@@ -106,16 +107,19 @@ fn drain(pipe: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
     })
 }
 
-/// Runs mcpu with the login shell's environment added. mcpu runs on Node, which needs the
-/// shell's settings, such as `NODE_EXTRA_CA_CERTS`, and an app opened from Spotlight or
-/// Finder gets launchd's environment instead.
+/// Runs mcpu, with the login shell's environment added when asked. mcpu runs on Node, which
+/// needs the shell's settings, such as `NODE_EXTRA_CA_CERTS`, and an app opened from
+/// Spotlight or Finder gets launchd's environment instead.
 #[derive(Default)]
 pub struct LoginEnvRunner(OnceLock<Vec<(String, String)>>);
 
 impl Runner for LoginEnvRunner {
-    fn run(&self, program: &Path, args: &[String], cwd: &Path, limit: &Limit) -> Result<Output, Fail> {
-        // Read once, on the first run, which is off the UI thread.
-        let env = self.0.get_or_init(|| login_env(std::env::var_os("SHELL").as_deref().map(Path::new)));
+    fn run(&self, program: &Path, args: &[String], cwd: &Path, limit: &Limit, login_env: bool) -> Result<Output, Fail> {
+        if !login_env {
+            return run_with_env(program, args, cwd, limit, &[]);
+        }
+        // Read once, on the first run that wants it, which is off the UI thread.
+        let env = self.0.get_or_init(|| self::login_env(std::env::var_os("SHELL").as_deref().map(Path::new)));
         run_with_env(program, args, cwd, limit, env)
     }
 }
@@ -290,15 +294,17 @@ pub struct Cli {
     pub program: PathBuf,
     pub target: Target,
     pub cwd: PathBuf,
+    /// Give mcpu the login shell's environment.
+    pub login_env: bool,
 }
 
 impl Cli {
     pub fn new(program: PathBuf, target: &Target, paths: &Paths) -> Cli {
-        Cli { program, cwd: target.start_dir(paths), target: target.clone() }
+        Cli { program, cwd: target.start_dir(paths), target: target.clone(), login_env: true }
     }
 
     pub fn tools(&self, runner: &dyn Runner, server: &str, limit: &Limit) -> Result<Vec<Tool>, Fail> {
-        let out = runner.run(&self.program, &info_args(&self.target, server), &self.cwd, limit)?;
+        let out = runner.run(&self.program, &info_args(&self.target, server), &self.cwd, limit, self.login_env)?;
         if !out.ok {
             return Err(Fail::Error(result_text(&out).unwrap_err()));
         }
@@ -307,7 +313,7 @@ impl Cli {
 
     pub fn call(&self, runner: &dyn Runner, server: &str, tool: &str, params: &Value, limit: &Limit) -> Result<String, Fail> {
         let args = call_args(&self.target, server, tool, params)?;
-        Ok(result_text(&runner.run(&self.program, &args, &self.cwd, limit)?)?)
+        Ok(result_text(&runner.run(&self.program, &args, &self.cwd, limit, self.login_env)?)?)
     }
 }
 
@@ -324,7 +330,7 @@ mod tests {
     }
 
     impl Runner for Fake {
-        fn run(&self, program: &Path, args: &[String], cwd: &Path, _: &Limit) -> Result<Output, Fail> {
+        fn run(&self, program: &Path, args: &[String], cwd: &Path, _: &Limit, _: bool) -> Result<Output, Fail> {
             self.runs.lock().unwrap().push((program.into(), args.to_vec(), cwd.into()));
             Ok(self.out.clone())
         }

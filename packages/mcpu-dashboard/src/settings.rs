@@ -27,6 +27,9 @@ pub struct Settings {
     /// Per-login choices by store key (`<server>@<normalizedUrl>`); they override `auto_refresh`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_refresh_servers: BTreeMap<String, bool>,
+    /// Give mcpu the login shell's environment; unset means on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login_shell_env: Option<bool>,
     /// The sidebar shows only a rail of view icons.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sidebar_collapsed: bool,
@@ -50,6 +53,11 @@ impl Settings {
     /// Whether the login under store key `key` refreshes automatically.
     pub fn auto_refresh_for(&self, key: &str) -> bool {
         self.auto_refresh_servers.get(key).copied().unwrap_or_else(|| self.auto_refresh())
+    }
+
+    /// Whether mcpu gets the login shell's environment.
+    pub fn login_shell_env(&self) -> bool {
+        self.login_shell_env.unwrap_or(true)
     }
 
     pub fn tool_timeout(&self) -> u64 {

@@ -18,7 +18,7 @@ cargo test           # data layer, OAuth flow and headless view tests
 `./bundle.sh --install` builds a release `mcpu Dashboard.app` and copies it to `~/Applications`, where Spotlight, Finder and the Dock find it.
 Without `--install` it only builds `target/release/mcpu Dashboard.app`.
 Apps opened from Finder get a bare `PATH`, so the app's launcher loads your login shell's `PATH` first; that is how it finds `mcpu` and `node`.
-The `mcpu` processes the dashboard runs also get your login shell's environment, read once with `$SHELL -lic`, since Node needs settings such as `NODE_EXTRA_CA_CERTS`.
+The `mcpu` processes the dashboard runs also get your login shell's environment, read once with `$SHELL -lic`, since Node needs settings such as `NODE_EXTRA_CA_CERTS`. Settings can turn this off.
 
 `rust-toolchain.toml` pins Rust 1.99.1, the toolchain the pinned Rune rev needs.
 Older cargo (1.95) cannot read Rune's workspace manifest and reports "no matching package named `rune`".
@@ -64,7 +64,7 @@ The sidebar has the views on top and the config picker below. It lists mcpu conf
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
 - **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans, re-reads the active config and probes its servers again.
 - The active config's files are re-read when one changes, appears or goes away (checked about once a second), and right before each login. If the selected tool server's entry changed, its tools are listed again.
-- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs?, autoRefresh?, autoRefreshServers?, sidebarCollapsed?, collapsedGroups? }`. A file that fails to parse is left alone and nothing is saved.
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs?, loginShellEnv?, autoRefresh?, autoRefreshServers?, sidebarCollapsed?, collapsedGroups? }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views
 

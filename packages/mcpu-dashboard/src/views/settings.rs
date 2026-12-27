@@ -9,7 +9,7 @@ use crate::settings::DEFAULT_TIMEOUT_SECS;
 use crate::state::State;
 
 pub fn view(s: &State, k: &Kit) -> El {
-    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(timeout(s, k)).child(auto_refresh(s, k)).child(scan_folders(s, k)).child(hint(
+    scroll_body("settings-view").child(active(s, k)).child(mcpu(s, k)).child(timeout(s, k)).child(login_shell_env(s, k)).child(auto_refresh(s, k)).child(scan_folders(s, k)).child(hint(
         k,
         match &s.settings_path {
             Some(p) => format!("Settings are saved in {}.", s.paths.tilde(p)),
@@ -80,6 +80,19 @@ fn timeout(s: &State, k: &Kit) -> El {
         .child(hint(k, format!("Tool listing and calls stop after this long. mcpu and the servers it started are stopped too. Leave empty for {DEFAULT_TIMEOUT_SECS} s.")))
         .child(row().w_full().gap(8.0).items_center().child(input).child(save))
         .child(status.key("timeout-status"))
+}
+
+fn login_shell_env(s: &State, k: &Kit) -> El {
+    let switch = Switch::new(s.settings.login_shell_env())
+        .standard()
+        .label("Give mcpu your login shell's environment")
+        .on_toggle(|s: &mut State| s.set_login_shell_env(!s.settings.login_shell_env()))
+        .build(k)
+        .key("login-shell-env");
+    card(k).key("login-shell-env-card").child(switch).child(hint(
+        k,
+        "Apps opened from Spotlight or Finder miss your shell's settings, such as NODE_EXTRA_CA_CERTS for Node. When on, the dashboard reads them once with $SHELL -lic and passes them to mcpu.",
+    ))
 }
 
 fn auto_refresh(s: &State, k: &Kit) -> El {

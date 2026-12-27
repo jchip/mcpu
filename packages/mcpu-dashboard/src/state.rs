@@ -756,6 +756,12 @@ impl State {
         self.save_settings();
     }
 
+    /// Turns passing the login shell's environment to mcpu on or off, and saves it.
+    pub fn set_login_shell_env(&mut self, on: bool) {
+        self.settings.login_shell_env = Some(on);
+        self.save_settings();
+    }
+
     /// Turns automatic refresh on or off for the login under store key `key`, and saves it.
     pub fn set_auto_refresh(&mut self, key: &str, on: bool) {
         self.settings.auto_refresh_servers.insert(key.to_owned(), on);
@@ -899,7 +905,8 @@ impl State {
     // --- Tools ---
 
     fn cli(&self) -> Option<Cli> {
-        Some(Cli::new(self.mcpu.clone()?, &self.active.as_ref()?.target, &self.paths))
+        let cli = Cli::new(self.mcpu.clone()?, &self.active.as_ref()?.target, &self.paths);
+        Some(Cli { login_env: self.settings.login_shell_env(), ..cli })
     }
 
     /// A fresh limit for a new listing or call; any earlier one is cancelled.

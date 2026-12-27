@@ -200,7 +200,7 @@ fn tools_json(server: &str) -> serde_json::Value {
 }
 
 impl Runner for FakeCli {
-    fn run(&self, _: &Path, args: &[String], _: &Path, _: &Limit) -> Result<Output, Fail> {
+    fn run(&self, _: &Path, args: &[String], _: &Path, _: &Limit, _: bool) -> Result<Output, Fail> {
         let cmd = args.iter().position(|a| a == "info" || a == "call").ok_or("unexpected command")?;
         let server = args.get(cmd + 1).map(String::as_str).unwrap_or("");
         if server == "github" {
