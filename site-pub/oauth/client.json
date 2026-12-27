@@ -1,0 +1,9 @@
+{
+  "client_id": "https://mcpu.pages.dev/oauth/client.json",
+  "client_name": "mcpu",
+  "client_uri": "https://github.com/jchip/mcpu",
+  "redirect_uris": ["http://127.0.0.1:47613/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}
