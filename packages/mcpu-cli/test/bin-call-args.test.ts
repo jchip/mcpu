@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,7 +15,11 @@ describe('mcpu call', () => {
     const configDir = join(root, 'config', 'mcpu');
     mkdirSync(configDir, { recursive: true });
     const server = join(__dirname, 'fixtures', 'echo-args-server.mjs');
-    writeFileSync(join(configDir, 'config.json'), JSON.stringify({ echo: { command: process.execPath, args: [server] } }));
+    const images = join(__dirname, 'fixtures', 'image-server.mjs');
+    writeFileSync(join(configDir, 'config.json'), JSON.stringify({
+      echo: { command: process.execPath, args: [server] },
+      img: { command: process.execPath, args: [images] },
+    }));
     env = {
       ...process.env,
       XDG_CONFIG_HOME: join(root, 'config'),
@@ -86,6 +90,20 @@ describe('mcpu call', () => {
       expect(result.status).toBe(1);
       expect(result.stderr.trim()).toBe('Error: something went wrong');
       expect(result.stdout).toBe('');
+    });
+  });
+
+  describe('images', () => {
+    it('saves an image to a file and prints its path', () => {
+      const result = run(['img', 'image']);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      const match = result.stdout.match(/^\[Image: image\/png saved to (.+\.png)\]$/m);
+      expect(match).not.toBeNull();
+      expect(match![1].startsWith(join(realpathSync(root), '.temp', 'mcpu-responses', 'img-image-'))).toBe(true);
+      const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      expect(readFileSync(match![1]).equals(Buffer.from(png, 'base64'))).toBe(true);
+      expect(result.stdout).toContain('a pixel');
     });
   });
 

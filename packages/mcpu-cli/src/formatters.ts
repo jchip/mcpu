@@ -569,7 +569,8 @@ export function formatMcpResponse(response: unknown): string {
         // Compact JSON text to reduce output size
         parts.push(compactJson(item.text));
       } else if (item.type === 'image') {
-        parts.push(`[Image: ${item.mimeType || 'unknown type'}]`);
+        const saved = item.file ? ` saved to ${item.file}` : '';
+        parts.push(`[Image: ${item.mimeType || 'unknown type'}${saved}]`);
       } else if (item.type === 'resource') {
         const resourceInfo = [`[Resource: ${item.uri || 'unknown'}]`];
         if (item.text) {
@@ -614,6 +615,42 @@ function getExtensionFromMimeType(mimeType: string): string {
     'image/tiff': 'tiff',
   };
   return mimeToExt[mimeType] || 'bin';
+}
+
+/**
+ * Save the image items of an MCP response to files under `dir`.
+ * Returns a copy whose image items carry `file` in place of their base64 `data`,
+ * so formatMcpResponse can print where each image went.
+ */
+export async function saveResponseImages(
+  response: unknown,
+  server: string,
+  tool: string,
+  dir: string
+): Promise<unknown> {
+  const content = (response as any)?.content;
+  if (!Array.isArray(content) || !content.some((item: any) => item?.type === 'image' && item.data)) {
+    return response;
+  }
+
+  await mkdir(dir, { recursive: true });
+  const base = `${server}-${tool}-${Date.now()}`;
+  const imageCount = content.filter((item: any) => item?.type === 'image' && item.data).length;
+  let index = 0;
+
+  const saved = [];
+  for (const item of content) {
+    if (item?.type !== 'image' || !item.data) {
+      saved.push(item);
+      continue;
+    }
+    const suffix = imageCount > 1 ? `-${index++}` : '';
+    const file = join(dir, `${base}${suffix}.${getExtensionFromMimeType(item.mimeType || '')}`);
+    await writeFile(file, Buffer.from(item.data, 'base64'));
+    const { data, ...rest } = item;
+    saved.push({ ...rest, file });
+  }
+  return { ...(response as object), content: saved };
 }
 
 /**

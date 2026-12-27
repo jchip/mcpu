@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { rm, mkdir } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import {
   validateBatchParams,
   groupCallsByServer,
@@ -31,6 +31,16 @@ vi.mock('../../src/core/core.ts', () => ({
         error: 'Connection failed',
         exitCode: 1,
       };
+    }
+
+    // Real tool calls return the MCP response in meta.rawResult, with no output.
+    const raw: Record<string, unknown> = {
+      'raw-text': { content: [{ type: 'text', text: '{"a":1}' }] },
+      'raw-image': { content: [{ type: 'image', mimeType: 'image/png', data: Buffer.from('png-bytes').toString('base64') }, { type: 'text', text: 'shot' }] },
+      'raw-error': { isError: true, content: [{ type: 'text', text: 'tool broke' }] },
+    };
+    if (tool in raw) {
+      return { success: true, exitCode: 0, meta: { rawResult: { server, tool, result: raw[tool] } } };
     }
 
     if (tool === 'slow-tool') {
@@ -383,6 +393,48 @@ describe('Batch Command', () => {
       expect(batchResult.summary.total).toBe(2);
       expect(batchResult.summary.succeeded).toBe(2);
       expect(batchResult.summary.failed).toBe(0);
+    });
+
+    it('returns the result of a tool call', async () => {
+      const result = await executeBatch(
+        { calls: { t: { argv: ['call', 's', 'raw-text'] } }, response_mode: 'full' },
+        { argv: [], cwd: testDir }
+      );
+      expect(JSON.parse(result.output!).results.t).toEqual({ success: true, output: { a: 1 } });
+    });
+
+    it('saves a tool call result to a file in refs mode', async () => {
+      const result = await executeBatch(
+        { calls: { t: { argv: ['call', 's', 'raw-text'] } }, response_mode: 'refs' },
+        { argv: [], cwd: testDir }
+      );
+      const { results, saved_files } = JSON.parse(result.output!);
+      expect(results.t.file).toBeDefined();
+      expect(saved_files).toEqual([results.t.file]);
+      expect(JSON.parse(readFileSync(results.t.file, 'utf-8'))).toEqual({ a: 1 });
+    });
+
+    it('saves images from a tool call and reports their paths', async () => {
+      const result = await executeBatch(
+        { calls: { t: { argv: ['call', 's', 'raw-image'] } }, response_mode: 'full' },
+        { argv: [], cwd: testDir }
+      );
+      const output: string = JSON.parse(result.output!).results.t.output;
+      const match = output.match(/\[Image: image\/png saved to (.+\.png)\]/);
+      expect(match).not.toBeNull();
+      expect(match![1].startsWith(join(testDir, '.temp', 'mcpu-responses'))).toBe(true);
+      expect(readFileSync(match![1], 'utf-8')).toBe('png-bytes');
+      expect(output).toContain('shot');
+    });
+
+    it('reports a tool error result as a failed call', async () => {
+      const result = await executeBatch(
+        { calls: { t: { argv: ['call', 's', 'raw-error'] } } },
+        { argv: [], cwd: testDir }
+      );
+      const { results, summary } = JSON.parse(result.output!);
+      expect(results.t).toEqual({ success: false, error: 'tool broke' });
+      expect(summary.failed).toBe(1);
     });
 
     it('should handle individual call failures without aborting', async () => {

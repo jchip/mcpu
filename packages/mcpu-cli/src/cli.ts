@@ -10,7 +10,8 @@ import { coreExecute } from './core/core.ts';
 import { VERSION } from './version.ts';
 import { addServer, addServerJson, parseEnvFlags, parseHeaderFlags, type Scope } from './commands/mcp-add.ts';
 import { executeSetup, createMigrationPlan, quotePath } from './commands/setup.ts';
-import { formatMcpResponse } from './formatters.ts';
+import { formatMcpResponse, saveResponseImages } from './formatters.ts';
+import { AUTO_SAVE_DEFAULTS } from './config.ts';
 import type { CommandResult } from './types/result.ts';
 import { exitAfterFlush } from './utils/exit.ts';
 import { getErrorMessage } from './utils/error.ts';
@@ -18,17 +19,19 @@ import { getErrorMessage } from './utils/error.ts';
 /**
  * Format raw result from call commands for CLI output
  */
-function formatRawResult(result: CommandResult): CommandResult {
+async function formatRawResult(result: CommandResult): Promise<CommandResult> {
   if (!result.meta?.rawResult) {
     return result;
   }
 
-  const { result: mcpResult } = result.meta.rawResult;
+  const { server, tool, result: mcpResult } = result.meta.rawResult;
   const { rawResult, ...restMeta } = result.meta;
 
   let output: string;
   try {
-    output = formatMcpResponse(mcpResult);
+    // Images can't print to a terminal, so save them and print their paths.
+    const dir = join(process.cwd(), AUTO_SAVE_DEFAULTS.dir);
+    output = formatMcpResponse(await saveResponseImages(mcpResult, server, tool, dir));
   } catch (error) {
     // A tool result with isError lands here; report it as a plain error.
     return { success: false, error: `Error: ${getErrorMessage(error)}`, exitCode: 1 };
@@ -218,7 +221,7 @@ const nc = new NixClap({
             }
           }
           const rawResult = await coreExecute({ argv: process.argv.slice(2), params });
-          const result = formatRawResult(rawResult);
+          const result = await formatRawResult(rawResult);
           if (result.output) {
             console.log(result.output);
           }

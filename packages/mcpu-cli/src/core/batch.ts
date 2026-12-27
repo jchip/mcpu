@@ -17,6 +17,7 @@ import { join } from 'path';
 import { coreExecute, type CoreExecutionOptions } from './core.ts';
 import type { CommandResult } from '../types/result.ts';
 import { getErrorMessage } from '../utils/error.ts';
+import { formatMcpResponse, saveResponseImages } from '../formatters.ts';
 
 // ============================================================================
 // Types
@@ -322,11 +323,19 @@ async function executeCall(
     });
 
     if (execResult.success) {
+      // A tool call returns its MCP response in meta.rawResult, not in output.
+      let text = execResult.output;
+      const raw = execResult.meta?.rawResult;
+      if (text === undefined && raw) {
+        const dir = join(options.cwd || process.cwd(), '.temp', 'mcpu-responses');
+        text = formatMcpResponse(await saveResponseImages(raw.result, raw.server, raw.tool, dir));
+      }
+
       // Try to parse output as JSON for structured result
-      let output: unknown = execResult.output;
-      if (typeof execResult.output === 'string') {
+      let output: unknown = text;
+      if (typeof text === 'string') {
         try {
-          output = JSON.parse(execResult.output);
+          output = JSON.parse(text);
         } catch {
           // Keep as string if not valid JSON
         }
