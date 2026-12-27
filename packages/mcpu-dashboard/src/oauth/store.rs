@@ -160,6 +160,38 @@ impl Store {
         }
         Ok(secret)
     }
+
+    /// Moves every login of server `old` to `new`, one per saved URL, in both files.
+    /// A key `new` already has is left alone. Returns the `(old, new)` keys moved.
+    pub fn rename(&self, old: &str, new: &str) -> Result<Vec<(String, String)>, String> {
+        let _lock = Lock::acquire(&self.lock_path())?;
+        let mut servers = self.meta_section()?;
+        let mut entries = self.secrets_section()?;
+        let prefix = format!("{old}@");
+        let mut moved = Vec::new();
+        let keys: Vec<String> = servers.keys().chain(entries.keys()).filter(|k| k.starts_with(&prefix)).cloned().collect();
+        for key in keys {
+            let to = format!("{new}@{}", &key[prefix.len()..]);
+            if moved.iter().any(|(k, _)| *k == key) || servers.contains_key(&to) || entries.contains_key(&to) {
+                continue;
+            }
+            if let Some(mut meta) = servers.shift_remove(&key) {
+                if let Value::Object(m) = &mut meta {
+                    m.insert("server".into(), Value::String(new.to_owned()));
+                }
+                servers.insert(to.clone(), meta);
+            }
+            if let Some(secret) = entries.shift_remove(&key) {
+                entries.insert(to.clone(), secret);
+            }
+            moved.push((key, to));
+        }
+        if !moved.is_empty() {
+            write_json(&self.secrets_path(), &json!({ "version": 1, "entries": entries }))?;
+            write_json(&self.meta_path(), &json!({ "version": 1, "servers": servers }))?;
+        }
+        Ok(moved)
+    }
 }
 
 fn to_value<T: Serialize>(v: &T) -> Result<Value, String> {
@@ -479,6 +511,32 @@ mod tests {
         assert_eq!(keys(&ours_s), keys(&cli_secrets));
         assert_eq!(keys(&ours_s["entries"][cli_key]), keys(&cli_secrets["entries"][cli_key]));
         assert_eq!(ours_s["entries"][cli_key]["tokens"], cli_secrets["entries"][cli_key]["tokens"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn rename_moves_every_login_of_a_server_and_keeps_others() {
+        let root = temp_dir("store-rename");
+        let store = Store::new(&root);
+        let save = |server: &str, url: &str, at: &str| {
+            let meta = Meta { server: server.into(), server_url: url.into(), ..Default::default() };
+            store.save(&entry_key(server, url), meta, Secret { tokens: tokens(at, None), client_secret: None }).unwrap();
+        };
+        save("lin", "https://a.example/mcp", "a");
+        save("lin", "https://b.example/mcp", "b");
+        save("linear", "https://c.example/mcp", "c");
+        save("new", "https://b.example/mcp", "taken");
+
+        let moved = store.rename("lin", "new").unwrap();
+        assert_eq!(moved, [(entry_key("lin", "https://a.example/mcp"), entry_key("new", "https://a.example/mcp"))], "a key new already has is skipped");
+        let list = store.list().unwrap();
+        let a = entry_key("new", "https://a.example/mcp");
+        assert_eq!(list[&a].server, "new");
+        assert_eq!(store.secret(&a).unwrap().unwrap().token("access_token"), Some("a"));
+        assert!(list.contains_key(&entry_key("lin", "https://b.example/mcp")), "the skipped login stays under the old name");
+        assert_eq!(store.secret(&entry_key("new", "https://b.example/mcp")).unwrap().unwrap().token("access_token"), Some("taken"));
+        assert!(list.contains_key(&entry_key("linear", "https://c.example/mcp")), "a name that only starts with the old one is not moved");
+        assert!(store.rename("none", "x").unwrap().is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -76,6 +76,7 @@ The sidebar has the views on top and the config picker below. It lists mcpu conf
 
 - **Add server** opens a form: name, transport (stdio, http or websocket), and that transport's fields. Env and headers are rows to add and remove. Http servers can set a fixed OAuth client.
 - **Edit** opens the same form on an entry, rename included. **JSON** edits the entry as the file holds it. Fields the form does not show are kept.
+- A rename moves the server's OAuth logins, one per saved URL, and their auto-refresh choices to the new name. A login the new name already has is kept.
 - A new server goes to the user config (`$XDG_CONFIG_HOME/mcpu/config.json`) unless another file of the active config is picked. An edit or delete writes the file the entry came from.
 - **Delete** asks first. It does not touch the server's OAuth login.
 - Each save checks the entry the way loading does, and writes nothing when it fails.

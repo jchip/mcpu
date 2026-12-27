@@ -608,9 +608,13 @@ impl State {
     /// Checks and writes the open editor's entry, then reloads the config.
     pub fn save_editor(&mut self) {
         let Some(ed) = &mut self.editor else { return };
+        let old = ed.original.clone();
         match ed.save() {
-            Ok(_) => {
+            Ok(name) => {
                 self.editor = None;
+                if let Some(old) = old.filter(|o| *o != name) {
+                    self.move_logins(&old, &name);
+                }
                 self.config_written();
             }
             Err(WriteError::Changed) => {
@@ -643,6 +647,26 @@ impl State {
                 self.reload_config();
             }
             Err(WriteError::Invalid(e) | WriteError::Io(e)) => d.error = Some(e),
+        }
+    }
+
+    /// After a rename: moves the server's OAuth logins and per-login auto-refresh choices.
+    fn move_logins(&mut self, old: &str, new: &str) {
+        match self.store.rename(old, new) {
+            Ok(moved) => {
+                let mut changed = false;
+                for (from, to) in moved {
+                    if let Some(on) = self.settings.auto_refresh_servers.remove(&from) {
+                        self.settings.auto_refresh_servers.insert(to, on);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.save_settings();
+                }
+                self.refresh_auth();
+            }
+            Err(e) => self.notice = Some(format!("Renamed, but the login was not moved: {e}. Log in again as {new}.")),
         }
     }
 
@@ -1274,6 +1298,24 @@ mod tests {
     }
 
     // --- Editing servers ---
+
+    #[test]
+    fn renaming_a_server_moves_its_login_and_auto_refresh_choice() {
+        let (mut s, _) = edited_home("edit-rename");
+        let url = "https://old.example/mcp";
+        let (old_key, new_key) = (entry_key("linear", url), entry_key("lin2", url));
+        let meta = crate::oauth::store::Meta { server: "linear".into(), server_url: url.into(), ..Default::default() };
+        s.store.save(&old_key, meta, crate::oauth::store::Secret::default()).unwrap();
+        s.set_auto_refresh(&old_key, false);
+        s.open_edit("linear");
+        s.editor.as_mut().unwrap().name = TextEdit::new("lin2");
+        s.save_editor();
+        assert!(s.editor.is_none() && s.loaded.server("lin2").is_some());
+        assert!(s.auth_meta("lin2", url).is_some_and(|m| m.logged_in), "login moved");
+        assert!(s.auth_meta("linear", url).is_none());
+        assert_eq!(s.settings.auto_refresh_servers.get(&new_key), Some(&false), "choice moved");
+        assert!(!s.settings.auto_refresh_servers.contains_key(&old_key));
+    }
 
     #[test]
     fn saving_an_added_server_writes_the_user_config_and_reloads() {
