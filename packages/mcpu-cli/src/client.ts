@@ -20,6 +20,7 @@ import { createInterface } from 'node:readline';
 import { loadOAuthData, saveOAuthData, type OAuthServerData } from './oauth-store.ts';
 import { recordActivity } from './daemon/activity.ts';
 import { getErrorMessage } from './utils/error.ts';
+import { trustSystemCAs } from './utils/system-ca.ts';
 
 /**
  * Recursively remove additionalProperties: false from a JSON schema
@@ -518,6 +519,7 @@ export class MCPClient {
 
     // Determine transport type based on config
     if ('url' in config) {
+      trustSystemCAs();
       const url = new URL(config.url);
       serverUrl = url.toString();
 

@@ -4,6 +4,7 @@ import {
   type OAuthMetadataEntry, type OAuthServerData,
 } from './oauth-store.ts';
 import { isUrlConfig, isWebSocketConfig, type MCPServerConfig } from './types.ts';
+import { trustSystemCAs } from './utils/system-ca.ts';
 
 /** OAuth state of one HTTP server. Never carries tokens or client secrets. */
 export interface AuthStatus {
@@ -90,6 +91,7 @@ export async function revokeTokens(entry: OAuthServerData): Promise<boolean> {
     return false;
   }
 
+  trustSystemCAs();
   try {
     const found = await findRevocationEndpoint(serverUrl);
     if (!found) {
