@@ -39,7 +39,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         body = body.child(muted(k, msg));
     }
     let mut shown = 0;
-    for server in s.loaded.servers.iter().filter(|sv| s.server_shown(sv)) {
+    for server in s.loaded.by_name().into_iter().filter(|sv| s.server_shown(sv)) {
         body = body.child(server_card(s, k, server));
         shown += 1;
     }

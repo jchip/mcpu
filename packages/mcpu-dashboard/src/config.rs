@@ -80,6 +80,18 @@ impl Loaded {
     pub fn server(&self, name: &str) -> Option<&ServerConfig> {
         self.servers.iter().find(|s| s.name == name)
     }
+
+    /// The servers sorted by [`name_order`], for display.
+    pub fn by_name(&self) -> Vec<&ServerConfig> {
+        let mut out: Vec<&ServerConfig> = self.servers.iter().collect();
+        out.sort_by(|a, b| name_order(&a.name, &b.name));
+        out
+    }
+}
+
+/// Server names ignoring case, with exact names breaking ties.
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b))
 }
 
 /// Loads `sources` (highest priority first). A file that fails to parse or validate adds
@@ -291,6 +303,15 @@ mod tests {
         assert!(matches!(&l.server("fs").unwrap().transport, Transport::Stdio { command, .. } if command == "user"));
         assert!(l.errors[0].1.contains("\"bad\""));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn by_name_sorts_ignoring_case_with_a_stable_tie_break() {
+        let server = |name: &str| ServerConfig { name: name.into(), transport: Transport::WebSocket { url: String::new() }, source: PathBuf::new() };
+        let loaded = Loaded { servers: ["slack", "Atlassian", "glean", "atlassian", "Glean"].map(server).to_vec(), errors: Vec::new() };
+        let names: Vec<&str> = loaded.by_name().iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["Atlassian", "atlassian", "Glean", "glean", "slack"]);
+        assert_eq!(loaded.servers[0].name, "slack", "config order is kept");
     }
 
     #[test]

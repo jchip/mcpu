@@ -843,7 +843,7 @@ impl State {
 
     /// Server names for the tool browser.
     pub fn server_names(&self) -> Vec<String> {
-        self.loaded.servers.iter().map(|s| s.name.clone()).collect()
+        self.loaded.by_name().into_iter().map(|s| s.name.clone()).collect()
     }
 }
 
@@ -890,7 +890,7 @@ mod tests {
     fn fixtures_load_user_servers_auth_and_activity() {
         let s = State::with_fixtures();
         assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&Target::User));
-        assert_eq!(s.server_names(), ["filesystem", "github", "linear", "internal-api", "figma", "events", "figma-desktop", "notion", "staging", "atlassian"]);
+        assert_eq!(s.server_names(), ["atlassian", "events", "figma", "figma-desktop", "filesystem", "github", "internal-api", "linear", "notion", "staging"], "sorted by name");
         let linear = s.auth_meta("linear", "https://mcp.linear.app/mcp").unwrap();
         assert!(linear.logged_in);
         assert!(s.login_req("internal-api").is_none(), "credential header: no OAuth");

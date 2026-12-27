@@ -136,10 +136,12 @@ impl ActivityLog {
         })
     }
 
-    /// Server names seen in the log, sorted.
+    /// Server names seen in the log, sorted by [`crate::config::name_order`].
     pub fn servers(&self) -> Vec<String> {
         let set: std::collections::BTreeSet<&str> = self.events.iter().map(|e| e.server.as_str()).collect();
-        set.into_iter().map(str::to_owned).collect()
+        let mut names: Vec<String> = set.into_iter().map(str::to_owned).collect();
+        names.sort_by(|a, b| crate::config::name_order(a, b));
+        names
     }
 }
 
@@ -230,5 +232,7 @@ mod tests {
         assert_eq!(pick(None, Some("call"), "b"), [3], "search and chips combine");
         assert_eq!(log.servers(), ["a", "b"]);
         assert_eq!(log.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2, 3]);
+        log.append(vec![ev(4, "call", "Zed"), ev(5, "call", "B")], Cursor::default());
+        assert_eq!(log.servers(), ["a", "B", "b", "Zed"], "case-insensitive");
     }
 }
