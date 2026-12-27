@@ -1,3 +1,621 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>mcpu</title></head>
-<body><p>mcpu OAuth client metadata lives at <a href="/oauth/client.json">/oauth/client.json</a>. Source: <a href="https://github.com/jchip/mcpu">github.com/jchip/mcpu</a>.</p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mcpu · MCP Unified</title>
+<meta name="description" content="mcpu is an MCP multiplexer (1:N) that manages all your MCP servers for multiple AI assistants, with progressive discovery, parallel batch calls, code execution, and up to 90% token reduction.">
+<meta name="theme-color" content="#141416">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="mcpu">
+<meta property="og:title" content="mcpu · MCP Unified">
+<meta property="og:description" content="Unlimit MCP servers with zero upfront tokens, and up to 90% token reduction.">
+<meta property="og:url" content="https://mcpu.pages.dev/">
+<meta property="og:image" content="https://mcpu.pages.dev/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The mcpu icon, a gold-rimmed chip with a micro sign, beside the name mcpu">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+  --bg: #141416;
+  --bg-2: #19191c;
+  --surface: #212125;
+  --surface-2: #29292e;
+  --border: #36363d;
+  --text: #f4efe6;
+  --muted: #bdb5a8;
+  --faint: #a19a8e;
+  --gold: #f59e0b;
+  --gold-hi: #fcd34d;
+  --cream: #fef3c7;
+  --code-bg: #0e0e10;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --radius: 14px;
+  --max: 1120px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a { color: var(--gold-hi); text-underline-offset: 3px; }
+a:hover { color: var(--cream); }
+:focus-visible { outline: 3px solid var(--gold-hi); outline-offset: 3px; border-radius: 6px; }
+code, pre, kbd { font-family: var(--mono); }
+:not(pre) > code {
+  font-size: .88em;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  padding: .08em .38em;
+  border-radius: 6px;
+  color: var(--cream);
+}
+h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -.01em; }
+p { margin: 0; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+.skip {
+  position: absolute; left: 12px; top: -48px;
+  background: var(--gold); color: #1c1407; padding: 8px 14px; border-radius: 8px;
+  font-weight: 600; z-index: 10;
+}
+.skip:focus { top: 12px; }
+
+/* Header */
+.site-header {
+  position: sticky; top: 0; z-index: 5;
+  background: rgba(20, 20, 22, .86);
+  backdrop-filter: saturate(140%) blur(10px);
+  -webkit-backdrop-filter: saturate(140%) blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.site-header .wrap { display: flex; align-items: center; gap: 24px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 19px; }
+.brand img { width: 30px; height: 30px; }
+.nav { margin-left: auto; display: flex; gap: 22px; align-items: center; }
+.nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+.nav a:hover { color: var(--text); }
+.nav .gh { color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; }
+.nav .gh:hover { border-color: var(--gold); }
+
+/* Hero */
+.hero { position: relative; overflow: hidden; padding: 88px 0 96px; }
+.hero::before {
+  content: ""; position: absolute; inset: -40% -10% auto auto; width: 820px; height: 820px;
+  background: radial-gradient(closest-side, rgba(245, 158, 11, .16), rgba(245, 158, 11, 0));
+  pointer-events: none;
+}
+.hero .wrap { position: relative; display: grid; grid-template-columns: 1.25fr .75fr; gap: 48px; align-items: center; }
+.eyebrow { font-family: var(--mono); font-size: 14px; color: var(--gold-hi); letter-spacing: .04em; margin-bottom: 18px; }
+.hero h1 { font-size: clamp(40px, 6vw, 64px); font-weight: 800; letter-spacing: -.025em; }
+.pitch { font-size: clamp(20px, 2.3vw, 26px); color: var(--text); margin-top: 18px; line-height: 1.35; max-width: 34ch; }
+.lede { color: var(--muted); margin-top: 18px; max-width: 58ch; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 9px;
+  padding: 12px 20px; border-radius: 10px; font-weight: 650; font-size: 16px;
+  text-decoration: none; border: 1px solid transparent;
+}
+.btn svg { width: 18px; height: 18px; }
+.btn-primary { background: var(--gold); color: #1c1407; }
+.btn-primary:hover { background: var(--gold-hi); color: #1c1407; }
+.btn-ghost { background: var(--surface); color: var(--text); border-color: var(--border); }
+.btn-ghost:hover { border-color: var(--gold); color: var(--text); }
+.hero-install {
+  margin-top: 28px; display: inline-flex; align-items: center; gap: 10px;
+  font-family: var(--mono); font-size: 15px; color: var(--muted);
+  background: var(--code-bg); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+}
+.hero-install .p { color: var(--gold); user-select: none; }
+.hero-install code { color: var(--cream); background: none; border: 0; padding: 0; font-size: 1em; }
+.hero-art { display: flex; justify-content: center; }
+.hero-art img { width: min(340px, 100%); height: auto; filter: drop-shadow(0 30px 60px rgba(0,0,0,.45)); }
+
+/* Sections */
+section.block { padding: 88px 0; border-top: 1px solid var(--border); }
+section.alt { background: var(--bg-2); }
+.kicker { font-family: var(--mono); font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--gold-hi); }
+.block h2 { font-size: clamp(28px, 3.6vw, 40px); margin-top: 10px; font-weight: 750; }
+.intro { color: var(--muted); margin-top: 14px; max-width: 66ch; }
+
+/* Diagram */
+.diagram {
+  margin-top: 44px;
+  display: grid; grid-template-columns: 1fr 120px auto 120px 1fr; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 36px 32px;
+}
+.col h3 { font-size: 13px; font-family: var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); font-weight: 600; margin-bottom: 12px; }
+.col ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.col li {
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 9px 14px; font-size: 15px; white-space: nowrap;
+}
+.col.servers li { font-family: var(--mono); font-size: 14px; color: var(--cream); }
+.col.clients { text-align: right; }
+.fan { width: 100%; height: 100%; min-height: 240px; display: block; }
+.fan path { fill: none; stroke: var(--gold); stroke-opacity: .55; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.hub {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 18px 22px; border-radius: 18px;
+  background: linear-gradient(180deg, #1f2937, #0b0f19);
+  border: 3px solid var(--gold);
+  box-shadow: 0 0 0 6px rgba(245, 158, 11, .12), 0 20px 40px rgba(0,0,0,.4);
+}
+.hub img { width: 64px; height: 64px; }
+.hub div { text-align: center; }
+.hub strong { font-family: var(--mono); font-size: 18px; color: var(--cream); }
+.hub span { font-size: 13px; color: var(--muted); }
+.vlink { display: none; }
+.modes { margin-top: 28px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.mode { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px 24px; }
+.mode h3 { font-size: 18px; }
+.mode h3 code { font-size: 15px; }
+.mode p { color: var(--muted); margin-top: 8px; font-size: 16px; }
+
+/* Savings */
+.savings { margin-top: 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.steps > li > *, .hero .wrap > *, .diagram > *, .modes > *, .savings > *, .grid > *, .more > *, .shots .row > * { min-width: 0; }
+.bars { display: grid; gap: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 26px 28px; }
+.bars h3 { font-size: 16px; color: var(--muted); font-weight: 600; }
+.bar { display: grid; grid-template-columns: 130px 1fr 82px; gap: 14px; align-items: center; font-size: 15px; }
+.bar .track { display: block; height: 14px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.bar .fill { display: block; height: 100%; border-radius: 99px; background: #6b6458; }
+.bar.full .fill { background: #a1835a; }
+.bar.compact .fill { background: linear-gradient(90deg, var(--gold), var(--gold-hi)); }
+.bar .v { font-family: var(--mono); text-align: right; color: var(--cream); }
+.bar .k { color: var(--muted); }
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 680px; }
+caption { caption-side: bottom; text-align: left; padding: 16px 22px 20px; color: var(--muted); font-size: 15px; border-top: 1px solid var(--border); }
+caption code { white-space: nowrap; }
+th, td { padding: 11px 18px; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; border-bottom: 1px solid var(--border); background: var(--surface-2); }
+tbody td { font-family: var(--mono); font-size: 14.5px; color: var(--text); border-bottom: 1px solid #2d2d33; }
+tbody td:first-child { color: var(--cream); }
+td.d { color: var(--muted); }
+th.hl, td.hl { background: rgba(245, 158, 11, .07); }
+td.hl.d { color: var(--gold-hi); font-weight: 700; }
+tfoot td { font-family: var(--mono); font-weight: 700; color: var(--cream); background: var(--surface-2); }
+tfoot td.hl { background: rgba(245, 158, 11, .14); }
+tfoot td.hl.d { color: var(--gold-hi); }
+
+/* Features */
+.grid { margin-top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 24px; display: flex; flex-direction: column; gap: 10px;
+}
+.card .ic {
+  width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+  background: rgba(245, 158, 11, .12); border: 1px solid rgba(245, 158, 11, .35); color: var(--gold-hi);
+}
+.card .ic svg { width: 21px; height: 21px; }
+.card h3 { font-size: 18.5px; margin-top: 4px; }
+.card p { color: var(--muted); font-size: 15.5px; }
+.card .stat { margin-top: auto; padding-top: 8px; font-family: var(--mono); font-size: 14px; color: var(--cream); }
+.card .stat b { color: var(--gold-hi); }
+
+/* Code */
+pre {
+  margin: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 18px; overflow-x: auto; font-size: 14px; line-height: 1.65; color: var(--cream);
+}
+pre .c { color: #9a9387; }
+pre .p { color: var(--gold); user-select: none; }
+pre .s { color: #e9c98a; }
+.code { position: relative; }
+.copy {
+  position: absolute; top: 9px; right: 9px;
+  font: 600 12px/1 var(--sans); color: var(--muted);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px;
+  padding: 7px 10px; cursor: pointer;
+}
+.js .code pre { padding-right: 72px; }
+pre.wrap-pre { white-space: pre-wrap; }
+.copy:hover { color: var(--text); border-color: var(--gold); }
+
+.split { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
+.split h3 { font-size: 17px; margin-bottom: 12px; }
+.split p.note { color: var(--muted); font-size: 15px; margin-top: 10px; }
+
+/* Dashboard */
+.shots { margin-top: 40px; display: grid; gap: 26px; }
+.shots .row { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+figure { margin: 0; }
+figure a { display: block; border-radius: 12px; }
+figure img {
+  width: 100%; height: auto; display: block; border-radius: 12px;
+  border: 1px solid var(--border); box-shadow: 0 24px 50px rgba(0,0,0,.45);
+  background: var(--surface);
+}
+figcaption { margin-top: 12px; color: var(--muted); font-size: 15px; }
+figcaption strong { color: var(--text); font-weight: 650; }
+
+/* Install */
+.steps { margin-top: 40px; list-style: none; padding: 0; display: grid; gap: 22px; counter-reset: s; }
+.steps > li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 18px; counter-increment: s; }
+.steps > li::before {
+  content: counter(s); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--gold); color: #1c1407; font-weight: 800; font-size: 16px; margin-top: 2px;
+}
+.steps h3 { font-size: 18px; }
+.steps p { color: var(--muted); margin: 6px 0 12px; }
+.more { margin-top: 48px; display: grid; gap: 18px; }
+.more .card { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; align-items: center; }
+.more .card > * { min-width: 0; }
+.more .card p { margin-top: 8px; }
+
+/* Footer */
+footer { border-top: 1px solid var(--border); padding: 36px 0 48px; color: var(--muted); font-size: 15px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
+footer .brand { font-size: 16px; }
+footer .brand img { width: 24px; height: 24px; }
+footer nav { display: flex; gap: 22px; margin-left: auto; }
+footer nav a { color: var(--muted); }
+footer nav a:hover { color: var(--text); }
+
+/* Responsive */
+@media (max-width: 960px) {
+  .grid { grid-template-columns: 1fr 1fr; }
+  .nav a:not(.gh) { display: none; }
+}
+@media (max-width: 820px) {
+  .hero { padding: 56px 0 64px; }
+  .hero .wrap { grid-template-columns: 1fr; gap: 8px; }
+  .hero-art { order: -1; justify-content: flex-start; }
+  .hero-art img { width: 120px; }
+  .diagram { grid-template-columns: 1fr; padding: 24px 20px; gap: 0; justify-items: center; }
+  .fan { display: none; }
+  .vlink { display: block; width: 2px; height: 28px; background: var(--gold); opacity: .6; margin: 6px auto; }
+  .col, .col.clients { text-align: center; width: 100%; }
+  .col ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .col li { padding: 6px 12px; font-size: 14px; }
+  .hub { flex-direction: row; gap: 12px; padding: 12px 18px; }
+  .hub img { width: 40px; height: 40px; }
+  .hub div { text-align: left; }
+  .modes, .split, .shots .row, .more .card { grid-template-columns: minmax(0, 1fr); }
+  .more .card { gap: 14px; }
+  section.block { padding: 64px 0; }
+}
+@media (max-width: 620px) {
+  body { font-size: 16px; }
+  .wrap { padding: 0 18px; }
+  .grid { grid-template-columns: 1fr; }
+  .js .code pre { padding-right: 18px; }
+  .copy { position: static; display: block; margin: 8px 0 0 auto; }
+  .bar { grid-template-columns: 96px 1fr 70px; gap: 10px; font-size: 14px; }
+  .bars { padding: 20px; }
+  .steps > li { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hero-install { font-size: 13.5px; }
+  footer nav { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="mcpu home"><img src="/assets/icon.svg" alt="" width="30" height="30">mcpu</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="#how">How it works</a>
+      <a href="#savings">Savings</a>
+      <a href="#features">Features</a>
+      <a href="#dashboard">Dashboard</a>
+      <a href="#install">Install</a>
+      <a class="gh" href="https://github.com/jchip/mcpu">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow">MCP Unified · @mcpu/cli</p>
+        <h1 id="hero-title">mcpu</h1>
+        <p class="pitch">Unlimit MCP servers with zero upfront tokens, and up to 90% token reduction.</p>
+        <p class="lede">An MCP multiplexer (1:N) that manages all your MCP servers for multiple AI assistants, with progressive discovery, parallel batch calls, code execution, and up to 90% token reduction.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="#install">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+            Install
+          </a>
+          <a class="btn btn-ghost" href="https://github.com/jchip/mcpu">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+            GitHub
+          </a>
+        </div>
+        <p class="hero-install"><span class="p" aria-hidden="true">$</span><code>npm install -g @mcpu/cli</code></p>
+      </div>
+      <div class="hero-art">
+        <img src="/assets/icon.svg" alt="" width="340" height="340">
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <p class="kicker">How it works</p>
+      <h2 id="how-title">One MCP server in front of all the others</h2>
+      <p class="intro">Your assistants connect to mcpu and nothing else. mcpu holds the server list and connects to each server only when a tool on it is needed.</p>
+
+      <div class="diagram" role="group" aria-label="Diagram: AI assistants connect to mcpu, and mcpu connects to many MCP servers">
+        <div class="col clients">
+          <h3>AI assistants</h3>
+          <ul>
+            <li>Claude CLI / Desktop</li>
+            <li>Gemini CLI</li>
+            <li>Antigravity</li>
+            <li>Cursor</li>
+            <li>OpenAI Codex</li>
+          </ul>
+        </div>
+        <svg class="fan" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 18 C55 18 45 54 100 54"/><path d="M0 36 C55 36 45 54 100 54"/><path d="M0 54 L100 54"/><path d="M0 72 C55 72 45 54 100 54"/><path d="M0 90 C55 90 45 54 100 54"/>
+        </svg>
+        <span class="vlink" aria-hidden="true"></span>
+        <div class="hub">
+          <img src="/assets/icon.svg" alt="" width="64" height="64">
+          <div><strong>mcpu</strong><br><span>one <code>mux</code> tool</span></div>
+        </div>
+        <span class="vlink" aria-hidden="true"></span>
+        <svg class="fan" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 54 C55 54 45 18 100 18"/><path d="M0 54 C55 54 45 36 100 36"/><path d="M0 54 L100 54"/><path d="M0 54 C55 54 45 72 100 72"/><path d="M0 54 C55 54 45 90 100 90"/>
+        </svg>
+        <div class="col servers">
+          <h3>MCP servers</h3>
+          <ul>
+            <li>playwright</li>
+            <li>filesystem</li>
+            <li>memory</li>
+            <li>tasks</li>
+            <li>chroma</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="modes">
+        <div class="mode">
+          <h3>MCP server mode · <code>mcpu-mcp</code></h3>
+          <p>For clients with native MCP support, such as Claude Desktop and Cursor. They see a single <code>mux</code> tool that routes commands to every server.</p>
+        </div>
+        <div class="mode">
+          <h3>CLI / daemon mode · <code>mcpu-daemon</code> + <code>mcpu-remote</code></h3>
+          <p>For agents with bash access, such as Claude Code. The daemon keeps server connections alive between shell calls.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="savings" aria-labelledby="savings-title">
+    <div class="wrap">
+      <p class="kicker">Token savings</p>
+      <h2 id="savings-title">92 tools in under 12 KB of schema</h2>
+      <p class="intro">MCP tool schemas are verbose. Playwright alone needs about 11 KB. mcpu compresses schemas into a compact format designed for AI consumption. These numbers come from <code>mcpu-stat</code>.</p>
+
+      <div class="savings">
+        <div class="bars" role="group" aria-label="Total schema size for 92 tools">
+          <h3>Total schema size, 92 tools</h3>
+          <div class="bar"><span class="k">MCP native</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="v">72.2 KB</span></div>
+          <div class="bar full"><span class="k">MCPU full</span><span class="track"><span class="fill" style="width:48.5%"></span></span><span class="v">35.0 KB</span></div>
+          <div class="bar compact"><span class="k">MCPU compact</span><span class="track"><span class="fill" style="width:16.3%"></span></span><span class="v">11.8 KB</span></div>
+        </div>
+
+        <div class="table-wrap" role="region" aria-labelledby="stats-caption" tabindex="0">
+          <table>
+            <caption id="stats-caption">MCPU schema size statistics. The “Compact” format uses abbreviated type notation and omits redundant metadata, reducing 92 tools from 72KB to under 12KB.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Server</th>
+                <th scope="col">Tools</th>
+                <th scope="col">MCP native</th>
+                <th scope="col">MCPU full</th>
+                <th scope="col">Δ full</th>
+                <th scope="col" class="hl">MCPU compact</th>
+                <th scope="col" class="hl">Δ compact</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>chroma</td><td>13</td><td>11.3 KB</td><td>8.3 KB</td><td class="d">-26%</td><td class="hl">1.8 KB</td><td class="hl d">-84%</td></tr>
+              <tr><td>memory</td><td>9</td><td>8.3 KB</td><td>2.1 KB</td><td class="d">-75%</td><td class="hl">1.2 KB</td><td class="hl d">-86%</td></tr>
+              <tr><td>playwright</td><td>22</td><td>11.1 KB</td><td>7.4 KB</td><td class="d">-34%</td><td class="hl">2.2 KB</td><td class="hl d">-80%</td></tr>
+              <tr><td>chrome-dev</td><td>26</td><td>12.9 KB</td><td>9.3 KB</td><td class="d">-28%</td><td class="hl">3.5 KB</td><td class="hl d">-73%</td></tr>
+              <tr><td>context7</td><td>2</td><td>2.9 KB</td><td>2.7 KB</td><td class="d">-9%</td><td class="hl">833 B</td><td class="hl d">-72%</td></tr>
+              <tr><td>tasks</td><td>20</td><td>25.6 KB</td><td>5.3 KB</td><td class="d">-79%</td><td class="hl">2.2 KB</td><td class="hl d">-91%</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td>92</td><td>72.2 KB</td><td>35.0 KB</td><td class="d">-51%</td><td class="hl">11.8 KB</td><td class="hl d">-84%</td></tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <p class="kicker">Features</p>
+      <h2 id="features-title">Less context, more parallelism</h2>
+      <p class="intro">Schemas, responses and call order all cost tokens or time. mcpu addresses each one.</p>
+
+      <div class="grid">
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></span>
+          <h3>Progressive discovery</h3>
+          <p>Servers and their tool schemas are revealed and connected only when needed. Nothing loads into context up front.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span>
+          <h3>Schema compression</h3>
+          <p>A compact format with abbreviated type notation and no redundant metadata cuts schema size by up to 90%.</p>
+          <p class="stat"><b>72.2 KB → 11.8 KB</b> for 92 tools</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h13"/></svg></span>
+          <h3>Batch calls</h3>
+          <p>Many calls in one request: serial per server, parallel across servers. Native MCP runs “parallel” calls one after another.</p>
+          <p class="stat">3 sleeps: <b>~21 s → ~8 s</b>, 2.6x faster</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/></svg></span>
+          <h3>Multi-instance connections</h3>
+          <p>Open several connections to the same server, such as <code>sleep[1]</code> or <code>sleep[dev]</code>, for true parallel calls within one server.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg></span>
+          <h3>Exec</h3>
+          <p>Run JavaScript in an isolated worker with <code>mcpuMux()</code>. Chain calls, filter large responses, and control what reaches the context window.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></span>
+          <h3>Large responses go to disk</h3>
+          <p>Responses over a threshold (10 KB by default) are saved to a file. The agent gets a short preview and the path to explore.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+          <h3>OAuth for remote servers</h3>
+          <p>Log in to HTTP servers with PKCE, metadata discovery and client registration. Expiring logins refresh on their own. The CLI and dashboard share one token store.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/></svg></span>
+          <h3>One-step migration</h3>
+          <p><code>mcpu setup</code> moves servers from Claude Desktop, Claude CLI, Gemini CLI and Cursor into one config. It backs up each file it changes.</p>
+        </article>
+        <article class="card">
+          <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span>
+          <h3>Layered config</h3>
+          <p>Project local, project shared and user configs merge by priority. Files follow the XDG Base Directory spec.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="dashboard" aria-labelledby="dashboard-title">
+    <div class="wrap">
+      <p class="kicker">Dashboard</p>
+      <h2 id="dashboard-title">A desktop app for your servers</h2>
+      <p class="intro">mcpu-dashboard is written in Rust with Rune. It works from files: mcpu configs, the shared OAuth store and the activity log. Tool calls run the mcpu CLI, so it never depends on the daemon.</p>
+
+      <div class="shots">
+        <figure>
+          <a href="/assets/dashboard-servers.webp"><img src="/assets/dashboard-servers.webp" width="1800" height="1159" loading="lazy" decoding="async" alt="The mcpu dashboard Servers and auth view with sample data. A sidebar lists the views and config targets. Server cards show each server's transport, URL or command, and login state: Not logged in with a Log in button, Expired with Refresh and Log out, No login needed, and a masked GITHUB_TOKEN."></a>
+          <figcaption><strong>Servers &amp; auth.</strong> Every server in the active config, with masked secrets and OAuth login status.</figcaption>
+        </figure>
+        <div class="row">
+          <figure>
+            <a href="/assets/dashboard-tools.webp"><img src="/assets/dashboard-tools.webp" width="1400" height="856" loading="lazy" decoding="async" alt="The mcpu dashboard Tool browser with sample data. Columns list the servers and the filesystem server's tools. The read_file tool shows a form with path, head, encoding and follow_links fields, a Run button, the result, and the start of the input schema as colored JSON."></a>
+            <figcaption><strong>Tool browser.</strong> Pick a tool, fill a form built from its schema, and run it.</figcaption>
+          </figure>
+          <figure>
+            <a href="/assets/dashboard-activity.webp"><img src="/assets/dashboard-activity.webp" width="1400" height="856" loading="lazy" decoding="async" alt="The mcpu dashboard Activity view with sample data. Filter chips for server and type sit above rows of call, error, stderr and connect events, each with a time, server, tool and duration."></a>
+            <figcaption><strong>Activity.</strong> A live tail of mcpu's activity log, filtered by server and type.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block alt" id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <p class="kicker">Quick start</p>
+      <h2 id="install-title">Install and migrate in two commands</h2>
+      <p class="intro">These steps set up Claude CLI. <code>mcpu setup</code> also updates the other assistant configs it detects.</p>
+
+      <ol class="steps">
+        <li>
+          <div>
+            <h3>Install mcpu globally</h3>
+            <p>Or skip this and use npx, shown below.</p>
+            <div class="code"><pre><code>npm install -g @mcpu/cli</code></pre></div>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Migrate your existing MCP servers</h3>
+            <p>Servers move to <code>~/.config/mcpu/config.json</code>. Each config it changes gets a <code>.mcpu.bak</code> backup.</p>
+            <div class="code"><pre><code>mcpu setup --dry-run  <span class="c"># Preview changes</span>
+mcpu setup            <span class="c"># Run migration (updates all detected configs)</span></code></pre></div>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Check it in Claude CLI</h3>
+            <p>Run <code>/context</code> to confirm <code>mcpu</code> is the only MCP server connected. Then ask:</p>
+            <div class="code"><pre><code><span class="p">&gt; </span>list my mcp servers</code></pre></div>
+          </div>
+        </li>
+      </ol>
+
+      <div class="more">
+        <article class="card">
+          <div>
+          <h3>Without a global install</h3>
+          <p>Run setup with npx, then add mcpu to Claude CLI by hand.</p>
+          </div>
+          <div class="code"><pre><code>npx @mcpu/cli setup
+claude mcp add --scope=user mcpu -- \
+  npx --package=@mcpu/cli -c mcpu-mcp</code></pre></div>
+        </article>
+        <article class="card">
+          <div>
+          <h3>Bash CLI mode</h3>
+          <p>Tell Claude to set up bash mode with this prompt.</p>
+          </div>
+          <div class="code"><pre class="wrap-pre"><code>run `mcpu agent-guide` and follow the instructions</code></pre></div>
+        </article>
+        <article class="card">
+          <div>
+          <h3>Add a server</h3>
+          <p>Stdio or HTTP, to the project or the user config.</p>
+          </div>
+          <div class="code"><pre><code>mcpu add --scope user memory -- \
+  npx -y @modelcontextprotocol/server-memory
+mcpu add --transport http notion \
+  https://mcp.notion.com/mcp</code></pre></div>
+        </article>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="/assets/favicon.svg" alt="" width="24" height="24">mcpu</a>
+    <span>MIT License</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/jchip/mcpu">GitHub</a>
+      <a href="https://www.npmjs.com/package/@mcpu/cli">npm</a>
+      <a href="https://github.com/jchip/mcpu/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+if (navigator.clipboard) document.documentElement.classList.add("js");
+for (const pre of document.querySelectorAll(".code pre")) {
+  if (!navigator.clipboard) break;
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "copy"; b.textContent = "Copy";
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(pre.innerText.replace(/^> /, "")); b.textContent = "Copied"; }
+    catch { b.textContent = "Failed"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1500);
+  });
+  pre.parentNode.appendChild(b);
+}
+</script>
+</body>
+</html>
