@@ -3,7 +3,7 @@
 use rune::{El, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Kit, Switch};
 
-use super::{card, choice, hint, load_error, mono, muted, scroll_body, search_box};
+use super::{card, choice, copy_button, hint, load_error, mono, muted, note, scroll_body, search_box};
 use crate::config::{ServerConfig, Transport};
 use crate::editor::Deleting;
 use crate::format::{duration, now_ms, parse_iso, shown};
@@ -60,9 +60,9 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         .w_full()
         .items_center()
         .gap(8.0)
-        .child(text(server.name.clone()).font(k.ty.ui_medium).color(c.text_base))
+        .child(text(server.name.clone()).font(k.ty.ui_medium).color(c.text_base).selectable(true))
         .child(Badge::new(server.kind()).variant(BadgeVariant::Subtle).build(k))
-        .child(hint(k, format!("from {}", s.paths.tilde(&server.source))).shrink().truncate())
+        .child(note(k, format!("from {}", s.paths.tilde(&server.source))).shrink().truncate())
         .child(el().grow(1.0));
     if let Some((url, _)) = server.oauth_target() {
         head = auth_controls(s, k, &server.name, url, head);
@@ -79,11 +79,17 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         Transport::Http { headers, .. } => (Some(headers), None),
         Transport::WebSocket { .. } => (None, None),
     };
-    let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(mono(k, server.target()).color(c.text_muted));
+    let target = row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .child(mono(k, server.target()).color(c.text_muted).shrink().min_w(0.0).key(format!("target-{}", server.name)))
+        .child(copy_button(k, &format!("copy-target-{}", server.name), &server.target()));
+    let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(target);
     if let Some((url, _)) = server.oauth_target()
         && let Some(Some(Probe::Unreachable(e))) = s.probe(url)
     {
-        card = card.child(hint(k, format!("Could not reach the server: {e}")).key(format!("probe-error-{}", server.name)));
+        card = card.child(note(k, format!("Could not reach the server: {e}")).key(format!("probe-error-{}", server.name)));
     }
     if let Some((url, _)) = server.oauth_target() {
         let stale = s.stale_logins(&server.name, url);
@@ -96,7 +102,7 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
                     .gap(8.0)
                     .items_center()
                     .key(format!("stale-{}", server.name))
-                    .child(hint(k, msg).shrink().min_w(0.0))
+                    .child(note(k, msg).shrink().min_w(0.0))
                     .child(
                         small("Log out", ButtonVariant::Outline)
                             .on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout))
@@ -118,14 +124,17 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
             list = list.child(
                 row()
                     .gap(12.0)
-                    .child(text(name.clone()).font(k.ty.mono).color(c.text_muted))
+                    .child(text(name.clone()).font(k.ty.mono).color(c.text_muted).selectable(true))
                     .child(text(shown(value, s.reveal)).font(k.ty.mono).color(c.text_base).selectable(s.reveal)),
             );
         }
         card = card.child(list);
     }
     if let Some(url) = s.auth_job(&server.name, server.oauth_target().map_or("", |t| t.0)).and_then(|j| j.url.clone()) {
-        card = card.child(hint(k, "If the browser did not open, visit:")).child(mono(k, url).key(format!("auth-url-{}", server.name)));
+        let copy = copy_button(k, &format!("copy-auth-url-{}", server.name), &url);
+        card = card
+            .child(hint(k, "If the browser did not open, visit:"))
+            .child(row().w_full().gap(6.0).items_center().child(mono(k, url).shrink().min_w(0.0).key(format!("auth-url-{}", server.name))).child(copy));
     }
     match &s.deleting {
         Some(d) if d.name == server.name => card.child(confirm_delete(s, k, d)),
@@ -144,7 +153,7 @@ fn confirm_delete(s: &State, k: &Kit, d: &Deleting) -> El {
         .action(small("Delete", ButtonVariant::Danger).on_press(|s: &mut State| s.confirm_delete()).build(k).key("delete-confirm"))
         .action(small("Cancel", ButtonVariant::Ghost).on_press(|s: &mut State| s.deleting = None).build(k).key("delete-cancel"));
     if let Some(e) = &d.error {
-        c = c.child(text(e.clone()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full().key("delete-error"));
+        c = c.child(text(e.clone()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full().selectable(true).key("delete-error"));
     }
     c.build(k).key(format!("confirm-delete-{}", d.name))
 }
@@ -167,7 +176,7 @@ fn auto_refresh(s: &State, k: &Kit, server: &str, url: &str) -> El {
     );
     if let Some(e) = s.refresh_failed(&key) {
         let then = if on { " Retrying in a few minutes." } else { "" };
-        r = r.child(hint(k, format!("Automatic refresh failed: {e}.{then}")).shrink().min_w(0.0).key(format!("auto-refresh-error-{server}")));
+        r = r.child(note(k, format!("Automatic refresh failed: {e}.{then}")).shrink().min_w(0.0).key(format!("auto-refresh-error-{server}")));
     }
     r
 }
@@ -183,7 +192,7 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
     if let Some(t) = expires {
         let now = now_ms();
         let when = if t <= now { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
-        head = head.child(hint(k, when).key(format!("expiry-{server}")));
+        head = head.child(note(k, when).key(format!("expiry-{server}")));
     }
     let badge = match state {
         LoginState::LoggedIn => Badge::new("Logged in").variant(BadgeVariant::Success),

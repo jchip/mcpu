@@ -5,7 +5,7 @@ use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
 
 use super::fence::{doc_preview, prep_doc};
-use super::{choice, hint, json_area, load_error, mono, muted, search_box};
+use super::{choice, copy_button, hint, json_area, load_error, mono, muted, note, search_box};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::{State, is_web_link};
@@ -32,7 +32,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         .child(server_list(s, k))
         .child(tool_list(s, k))
         .child(detail(s, k));
-    col().w_full().grow(1.0).min_h(0.0).gap(8.0).child(hint(k, program).key("mcpu-program")).child(panes)
+    col().w_full().grow(1.0).min_h(0.0).gap(8.0).child(note(k, program).key("mcpu-program")).child(panes)
 }
 
 fn pane(k: &Kit, key: &str, width: Option<f32>) -> El {
@@ -115,7 +115,7 @@ fn detail(s: &State, k: &Kit) -> El {
     let (Some(tool), Some(form)) = (s.selected_tool(), &s.form) else {
         return p.child(hint(k, "Pick a tool to see its schema and run it."));
     };
-    p = p.child(text(tool.name.clone()).font(k.ty.body_medium).color(c.text_base));
+    p = p.child(text(tool.name.clone()).font(k.ty.body_medium).color(c.text_base).selectable(true));
     if let Some(desc) = &tool.description {
         // Long docs start collapsed so the form stays in view.
         let full = prep_doc(desc);
@@ -166,7 +166,10 @@ fn detail(s: &State, k: &Kit) -> El {
     match &s.result {
         None => {}
         Some(Err(fail)) => p = p.child(fail_callout(k, "Run failed", fail).key("result-error")),
-        Some(Ok(output)) => p = p.child(hint(k, "RESULT")).child(code_box(k, "result", output.clone(), is_json(output))),
+        Some(Ok(output)) => {
+            let head = row().w_full().items_center().gap(6.0).child(hint(k, "RESULT")).child(copy_button(k, "copy-result", output));
+            p = p.child(head).child(code_box(k, "result", output.clone(), is_json(output)));
+        }
     }
     p.child(hint(k, "INPUT SCHEMA")).child(code_box(k, "schema", serde_json::to_string_pretty(&tool.input_schema).unwrap_or_default(), true))
 }
@@ -218,6 +221,7 @@ fn doc(k: &Kit, key: &str, src: &str, font: TextStyle, color: Color) -> El {
     let style = MarkdownStyle::from_kit(k).body_font(font).text(color).paragraph_margin(0.0, 6.0).code_block(k.c.layer_02, k.c.border_muted);
     Markdown::new(prep_doc(src))
         .key(key.to_owned())
+        .selectable(true)
         .link_targets(is_web_link)
         .on_link(|s: &mut State, url| s.open_link(url))
         .render(&style)

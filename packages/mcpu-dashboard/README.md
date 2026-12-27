@@ -32,7 +32,7 @@ $B --list-scenes
 $B --scene tools --theme dark --snap tools.png --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `configs-project`, `configs-add-error`, `settings`,
+Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `configs-project`, `configs-add-error`, `settings`,
 `servers-auto-refresh`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
@@ -82,6 +82,12 @@ The sidebar has the views on top and the config picker below. It lists mcpu conf
 - Writes keep every other key, settings included, in order. The file is written as 2-space JSON, so its own formatting is not kept.
 - The old file is copied to `<file>.bak`, then a temp file is renamed over it. The file keeps its mode; a new file is 0600.
 - A file changed on disk since the editor opened is not written. The servers reload, and saving again writes.
+
+### Selecting and copying text
+
+Read-only content can be selected and copied: server names, URLs and commands, paths, login status lines, errors, tool names and docs, results and activity rows.
+Buttons, chips and labels are not selectable. Masked secrets stay masked until **Show secrets** is on.
+Errors, server URLs and commands, login URLs and tool results also have a **Copy** button.
 
 ### Tool browser
 

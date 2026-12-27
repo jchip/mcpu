@@ -723,3 +723,57 @@ fn edit_form_masks_env_values_until_secrets_show() {
     press(&mut rt, "editor-reveal");
     assert!(rt.state.editor.as_ref().unwrap().env.iter().all(|p| p.value.is_secure()), "masked again, new rows too");
 }
+
+// --- Selectable text and Copy ---
+
+/// Triple-clicks the text under `key`, which selects its paragraph.
+fn triple_click(rt: &mut Runtime<State>, key: &str) -> Option<String> {
+    let ([x, y, _, h], _) = rt.presented(key).unwrap_or_else(|| panic!("no {key}"));
+    let (x, y) = (x + 4.0, y + h / 2.0);
+    for _ in 0..3 {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+    }
+    rt.selected_text()
+}
+
+#[test]
+fn urls_errors_events_and_docs_can_be_selected() {
+    let mut s = State::with_fixtures();
+    s.notice = Some("figma login: invalid_grant".into());
+    let mut rt = runtime(s);
+    assert_eq!(triple_click(&mut rt, "target-atlassian").as_deref(), Some("https://mcp.atlassian.com/v1/mcp"));
+    assert_eq!(triple_click(&mut rt, "notice/body/description").as_deref(), Some("figma login: invalid_grant"));
+
+    press(&mut rt, "tab-activity");
+    assert_eq!(triple_click(&mut rt, "event-message-5").as_deref(), Some("ENOENT: no such file"));
+
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Tools);
+    s.refresh_tools("linear".into());
+    s.select_tool(0);
+    let mut rt = runtime(s);
+    assert!(triple_click(&mut rt, "tool-doc").is_some_and(|t| !t.is_empty()), "Markdown docs");
+}
+
+#[test]
+fn copy_buttons_put_the_value_on_the_clipboard() {
+    let clip = rune::clipboard::memory();
+    let mut s = State::with_fixtures();
+    s.notice = Some("figma login: invalid_grant".into());
+    let mut rt = runtime(s);
+    rt.use_clipboard(&clip);
+    press(&mut rt, "copy-target-filesystem");
+    assert_eq!(clip.text().as_deref().map(|t| t.as_str()), Some("npx -y @modelcontextprotocol/server-filesystem /tmp"));
+    press(&mut rt, "notice/trailing/copy");
+    assert_eq!(clip.text().as_deref().map(|t| t.as_str()), Some("figma login: invalid_grant"));
+
+    let mut s = tool_state();
+    s.form.as_mut().unwrap().fields[0].edit = rune::TextEdit::new("/tmp/notes.txt");
+    s.execute();
+    let mut rt = runtime(s);
+    rt.use_clipboard(&clip);
+    press(&mut rt, "copy-result");
+    assert_eq!(clip.text().as_deref().map(|t| t.as_str()), Some(crate::fixtures::CALL_OUTPUT));
+}

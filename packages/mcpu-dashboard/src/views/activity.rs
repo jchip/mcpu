@@ -3,7 +3,7 @@
 use rune::{El, col, row, text};
 use rune_kit::{Badge, BadgeVariant, Kit};
 
-use super::{card, choice, hint, muted, scroll_body, search_box};
+use super::{card, choice, muted, note, scroll_body, search_box};
 use crate::activity::ActivityEvent;
 use crate::format::clock;
 use crate::state::State;
@@ -45,7 +45,7 @@ pub fn view(s: &State, k: &Kit) -> El {
         list = list.child(muted(k, msg).key("activity-empty"));
     }
     let source = format!("Tailing {}", s.paths.tilde(&s.activity_dir().join(crate::activity::FILE)));
-    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(hint(k, source).key("activity-source")).child(search).child(servers).child(kinds).child(list)
+    col().w_full().grow(1.0).min_h(0.0).gap(10.0).child(note(k, source).key("activity-source")).child(search).child(servers).child(kinds).child(list)
 }
 
 fn event_row(k: &Kit, e: &ActivityEvent) -> El {
@@ -60,16 +60,18 @@ fn event_row(k: &Kit, e: &ActivityEvent) -> El {
     if let Some(ms) = e.duration_ms {
         what = format!("{what}  {ms:.0} ms");
     }
+    // One selection across the row's texts, so a drag copies the whole event.
     let mut line = row()
         .w_full()
         .items_center()
         .gap(10.0)
-        .child(text(clock(e.ts)).font(k.ty.mono).color(c.text_faint).w(70.0))
+        .selection_group(true)
+        .child(text(clock(e.ts)).font(k.ty.mono).color(c.text_faint).w(70.0).selectable(true))
         .child(row().w(92.0).child(Badge::new(e.kind.clone()).variant(variant).build(k)))
-        .child(text(e.server.clone()).font(k.ty.ui_medium).color(c.text_base).w(130.0).shrink().truncate())
-        .child(text(what).font(k.ty.ui).color(c.text_muted).w(200.0).shrink().truncate());
+        .child(text(e.server.clone()).font(k.ty.ui_medium).color(c.text_base).w(130.0).shrink().truncate().selectable(true))
+        .child(text(what).font(k.ty.ui).color(c.text_muted).w(200.0).shrink().truncate().selectable(true));
     if let Some(msg) = &e.message {
-        line = line.child(text(msg.clone()).font(k.ty.small).color(c.text_muted).grow(1.0).shrink().truncate());
+        line = line.child(text(msg.clone()).font(k.ty.small).color(c.text_muted).grow(1.0).shrink().truncate().selectable(true).key(format!("event-message-{}", e.seq)));
     }
     card(k).key(format!("event-{}", e.seq)).py(6.0).child(line)
 }

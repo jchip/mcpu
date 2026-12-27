@@ -50,14 +50,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 ),
         );
     if let Some(notice) = &s.notice {
-        main = main.child(
-            Callout::danger()
-                .title("Action failed")
-                .description(notice.clone())
-                .on_close(|s: &mut State| s.notice = None)
-                .build(&k)
-                .key("notice"),
-        );
+        main = main.child(error_callout(&k, "Action failed", notice).on_close(|s: &mut State| s.notice = None).build(&k).key("notice"));
     }
     let main = main.child(body);
     row().key("root").w_full().h_full().fill(k.c.bg_base).child(nav::sidebar(s, &k)).child(main)
@@ -76,6 +69,22 @@ pub(crate) fn hint(k: &Kit, s: impl Into<String>) -> El {
     text(s.into()).font(k.ty.small).color(k.c.text_faint).wrap()
 }
 
+/// A hint that can be selected and copied: paths, statuses and messages, not labels.
+pub(crate) fn note(k: &Kit, s: impl Into<String>) -> El {
+    hint(k, s).selectable(true)
+}
+
+/// A small button that copies `value` to the clipboard.
+pub(crate) fn copy_button(k: &Kit, key: &str, value: &str) -> El {
+    let value = value.to_owned();
+    Button::new("Copy")
+        .variant(ButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .on_press(move |_: &mut State, tx: &mut Tx| tx.copy(value.clone()))
+        .build(k)
+        .key(key.to_owned())
+}
+
 pub(crate) fn mono(k: &Kit, s: impl Into<String>) -> El {
     text(s.into()).font(k.ty.mono).color(k.c.text_base).selectable(true).wrap()
 }
@@ -87,7 +96,15 @@ pub(crate) fn card(k: &Kit) -> El {
 
 /// A callout for something that failed to load.
 pub(crate) fn load_error(k: &Kit, title: impl Into<String>, err: &str) -> El {
-    Callout::danger().title(title.into()).description(err.to_owned()).build(k)
+    error_callout(k, title, err).build(k)
+}
+
+/// A danger callout whose message can be selected, with a Copy button.
+pub(crate) fn error_callout(k: &Kit, title: impl Into<String>, err: &str) -> Callout {
+    Callout::danger()
+        .title(title.into())
+        .child(text(err.to_owned()).key("description").font(k.ty.ui).color(k.c.text_base).wrap().w_full().selectable(true))
+        .trailing(copy_button(k, "copy", err))
 }
 
 /// A search field. Its clear button and Escape empty it.

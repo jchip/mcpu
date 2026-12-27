@@ -3,7 +3,7 @@
 use rune::{El, FileDialogOptions, Tx, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Switch, TextInput};
 
-use super::{card, hint, mono, muted, scroll_body};
+use super::{card, hint, mono, muted, note, scroll_body};
 use crate::scan;
 use crate::settings::DEFAULT_TIMEOUT_SECS;
 use crate::state::State;
@@ -23,7 +23,7 @@ fn active(s: &State, k: &Kit) -> El {
     let Some(e) = &s.active else {
         return c.child(muted(k, "None. Pick one in the sidebar."));
     };
-    c = c.child(muted(k, format!("{} · {}", e.target.name(), e.target.location(&s.paths))));
+    c = c.child(muted(k, format!("{} · {}", e.target.name(), e.target.location(&s.paths))).selectable(true));
     if e.sources.is_empty() {
         return c.child(hint(k, "No config files found."));
     }
@@ -55,7 +55,7 @@ fn mcpu(s: &State, k: &Kit) -> El {
         .child(text("mcpu command").font(k.ty.ui_medium).color(k.c.text_base))
         .child(hint(k, "The tool browser runs this program. Leave empty to use mcpu from PATH."))
         .child(row().w_full().gap(8.0).items_center().child(input).child(save))
-        .child(hint(k, status).key("mcpu-status"))
+        .child(note(k, status).key("mcpu-status"))
 }
 
 fn timeout(s: &State, k: &Kit) -> El {
@@ -71,7 +71,7 @@ fn timeout(s: &State, k: &Kit) -> El {
         .min_w(0.0);
     let save = Button::new("Save").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(|s: &mut State| s.save_timeout()).build(k).key("timeout-save");
     let status = match &s.timeout_error {
-        Some(e) => hint(k, e.clone()).color(k.c.danger.fg),
+        Some(e) => note(k, e.clone()).color(k.c.danger.fg),
         None => hint(k, format!("Using {} s.", s.settings.tool_timeout())),
     };
     card(k)
@@ -173,5 +173,5 @@ fn scan_folders(s: &State, k: &Kit) -> El {
             if r.truncated { format!("{found} Stopped early after {} folders.", scan::MAX_DIRS) } else { found }
         }
     };
-    out.child(hint(k, status).key("scan-status"))
+    out.child(note(k, status).key("scan-status"))
 }

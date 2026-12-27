@@ -145,7 +145,7 @@ pub fn add_controls(s: &State, k: &Kit) -> El {
                 .key("add-submit"),
         ));
     if let Some(err) = &s.add_error {
-        out = out.child(text(err.clone()).font(k.ty.small).color(k.c.danger.fg).w_full().wrap().key("add-error"));
+        out = out.child(text(err.clone()).font(k.ty.small).color(k.c.danger.fg).w_full().wrap().selectable(true).key("add-error"));
     }
     out.child(
         row()

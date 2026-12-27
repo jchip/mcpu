@@ -109,6 +109,10 @@ const SCENES: &[Scene] = &[
         s.server_search = rune::TextEdit::new("figma");
         s.server_filter = Some(state::ServerFilter::Errors);
     }),
+    ("servers-notice", |s| {
+        fixtures(s, Tab::Servers);
+        s.notice = Some("figma login: invalid_grant: refresh token expired".to_owned());
+    }),
     ("servers-edit-add", |s| {
         fixtures(s, Tab::Servers);
         s.select_config(3);
