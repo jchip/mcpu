@@ -28,6 +28,13 @@ pub struct Tool {
     pub input_schema: Value,
 }
 
+impl Tool {
+    /// Whether the tool's name or description holds every word of `query`.
+    pub fn matches(&self, query: &str) -> bool {
+        crate::search::matches(query, &[&self.name, self.description.as_deref().unwrap_or("")])
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Output {
     pub ok: bool,

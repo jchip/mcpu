@@ -588,3 +588,23 @@ fn servers_search_and_status_chips_filter_cards() {
     press(&mut rt, "tab-servers");
     assert_eq!(rt.state.server_search.text, "linear", "kept across tabs");
 }
+
+#[test]
+fn tool_search_matches_name_or_description_and_survives_server_changes() {
+    let tool = |name: &str, desc: Option<&str>| crate::cli::Tool { name: name.into(), description: desc.map(Into::into), ..Default::default() };
+    assert!(tool("read_file", None).matches("READ"));
+    assert!(tool("read_file", Some("Read the complete contents of a file.")).matches("contents file"));
+    assert!(!tool("read_file", None).matches("search"));
+
+    let mut rt = runtime(tool_state());
+    type_into(&mut rt, "tool-search", "recursively");
+    assert!(rt.find("tool-search_files").is_some() && rt.find("tool-read_file").is_none(), "description match");
+    assert!(rt.find("input-path").is_some(), "the selected tool stays open");
+    press(&mut rt, "tool-search_files");
+    assert_eq!(rt.state.selected_tool().map(|t| t.name.as_str()), Some("search_files"), "filtered rows keep their index");
+    press(&mut rt, "tool-server-linear");
+    assert!(rt.find("tools-empty").is_some());
+    assert_eq!(rt.state.tool_search.text, "recursively", "kept across servers");
+    press(&mut rt, "action");
+    assert!(rt.find("tool-list_issues").is_some());
+}

@@ -178,6 +178,7 @@ pub struct State {
     pub tools: Option<Result<Vec<Tool>, Fail>>,
     tools_gen: u64,
     pub tool: Option<usize>,
+    pub tool_search: TextEdit,
     pub form: Option<Form>,
     /// Show the whole tool doc, not its collapsed start.
     pub doc_open: bool,
@@ -240,6 +241,7 @@ impl State {
             tools: None,
             tools_gen: 0,
             tool: None,
+            tool_search: TextEdit::default(),
             form: None,
             doc_open: false,
             running: false,

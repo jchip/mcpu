@@ -171,6 +171,14 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Tools);
         s.refresh_tools("github".to_owned());
     }),
+    ("tools-search", |s| {
+        tool_scene(s, "filesystem", 1);
+        s.tool_search = rune::TextEdit::new("search");
+    }),
+    ("tools-search-empty", |s| {
+        tool_scene(s, "filesystem", 0);
+        s.tool_search = rune::TextEdit::new("issues");
+    }),
     ("activity", |s| fixtures(s, Tab::Activity)),
     ("activity-errors", |s| {
         fixtures(s, Tab::Activity);

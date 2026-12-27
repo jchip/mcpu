@@ -5,7 +5,7 @@ use rune_kit::syntax::{Highlighter, SyntaxTheme};
 use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextAreaMetrics, TextInput};
 
 use super::fence::{doc_preview, prep_doc};
-use super::{choice, hint, load_error, mono, muted};
+use super::{choice, hint, load_error, mono, muted, search_box};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::{State, is_web_link};
@@ -80,7 +80,13 @@ fn server_list(s: &State, k: &Kit) -> El {
     p
 }
 
+/// The search box over the tool list. The search stays when the server changes.
 fn tool_list(s: &State, k: &Kit) -> El {
+    let search = search_box(k, "tool-search", "Search tools", &s.tool_search, |s| &mut s.tool_search).w(220.0);
+    col().w(220.0).h_full().min_h(0.0).gap(8.0).child(search).child(tools(s, k).grow(1.0))
+}
+
+fn tools(s: &State, k: &Kit) -> El {
     let mut p = pane(k, "tool-list", Some(220.0)).child(hint(k, "TOOLS").px(8.0).pb(4.0));
     let Some(server) = &s.tool_server else {
         return p.child(hint(k, "Pick a server.").px(8.0));
@@ -90,8 +96,13 @@ fn tool_list(s: &State, k: &Kit) -> El {
         Some(Err(e)) => p.child(fail_callout(k, "Could not list tools", e).key("tools-error")),
         Some(Ok(tools)) if tools.is_empty() => p.child(hint(k, "No tools.").px(8.0)),
         Some(Ok(tools)) => {
-            for (i, tool) in tools.iter().enumerate() {
+            let mut shown = 0;
+            for (i, tool) in tools.iter().enumerate().filter(|(_, t)| t.matches(&s.tool_search.text)) {
                 p = p.child(list_item(k, format!("tool-{}", tool.name), &tool.name, s.tool == Some(i)).on_press(move |s: &mut State| s.select_tool(i)));
+                shown += 1;
+            }
+            if shown == 0 {
+                p = p.child(hint(k, format!("No {server} tools match \u{201c}{}\u{201d}.", s.tool_search.text.trim())).px(8.0).key("tools-empty"));
             }
             p
         }
