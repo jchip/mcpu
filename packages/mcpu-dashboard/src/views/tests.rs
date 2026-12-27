@@ -523,3 +523,50 @@ fn long_tool_docs_collapse_with_a_toggle() {
     press(&mut rt, "tool-list_issues");
     assert!(rt.find("doc-toggle").is_none(), "short doc: no toggle");
 }
+
+fn key(rt: &mut Runtime<State>, key: rune::Key) {
+    rt.key(rune::KeyEvent { key, mods: rune::Mods::default() });
+    rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn activity_search_combines_with_chips_and_clears() {
+    let mut rt = runtime(State::with_fixtures());
+    press(&mut rt, "tab-activity");
+    type_into(&mut rt, "activity-search", "ENOENT");
+    assert!(rt.find("event-5").is_some() && rt.find("event-6").is_none(), "message match only");
+    key(&mut rt, rune::Key::Escape);
+    assert_eq!(rt.state.activity_search.text, "");
+    assert!(rt.find("event-6").is_some());
+
+    type_into(&mut rt, "activity-search", "read_file");
+    assert!(rt.find("event-5").is_some() && rt.find("event-6").is_some());
+
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Activity);
+    s.activity_search = rune::TextEdit::new("read_file");
+    s.filter_kind = Some("call".to_owned());
+    let mut rt = runtime(s);
+    assert!(rt.find("event-5").is_none() && rt.find("event-6").is_some(), "chips narrow the search");
+    press(&mut rt, "action");
+    assert_eq!(rt.state.activity_search.text, "", "clear button");
+    assert!(rt.find("event-3").is_some());
+
+    let mut s = State::with_fixtures();
+    s.show_tab(Tab::Activity);
+    s.activity_search = rune::TextEdit::new("read_file");
+    s.filter_server = Some("linear".to_owned());
+    let rt = runtime(s);
+    assert!(rt.find("activity-empty").is_some());
+}
+
+#[test]
+fn search_text_persists_across_tabs() {
+    let mut rt = runtime(State::with_fixtures());
+    press(&mut rt, "tab-activity");
+    type_into(&mut rt, "activity-search", "linear");
+    press(&mut rt, "tab-settings");
+    press(&mut rt, "tab-activity");
+    assert_eq!(rt.state.activity_search.text, "linear");
+    assert!(rt.find("event-3").is_some() && rt.find("event-6").is_none());
+}

@@ -167,6 +167,7 @@ pub struct State {
     pub next_poll_at: f64,
     pub filter_server: Option<String>,
     pub filter_kind: Option<String>,
+    pub activity_search: TextEdit,
 }
 
 impl State {
@@ -222,6 +223,7 @@ impl State {
             next_poll_at: 0.0,
             filter_server: None,
             filter_kind: None,
+            activity_search: TextEdit::default(),
         };
         s.rebuild_configs();
         if let Some(first) = s.configs.first().cloned() {

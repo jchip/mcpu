@@ -126,9 +126,14 @@ impl ActivityLog {
         self.cursor = cursor;
     }
 
-    /// Newest first, keeping events that match both filters (`None` matches all).
-    pub fn filtered<'a>(&'a self, server: Option<&'a str>, kind: Option<&'a str>) -> impl Iterator<Item = &'a ActivityEvent> {
-        self.events.iter().rev().filter(move |e| server.is_none_or(|s| e.server == s) && kind.is_none_or(|k| e.kind == k))
+    /// Newest first, keeping events that match both filters (`None` matches all) and
+    /// the search over tool, server and message.
+    pub fn filtered<'a>(&'a self, server: Option<&'a str>, kind: Option<&'a str>, query: &'a str) -> impl Iterator<Item = &'a ActivityEvent> {
+        self.events.iter().rev().filter(move |e| {
+            server.is_none_or(|s| e.server == s)
+                && kind.is_none_or(|k| e.kind == k)
+                && crate::search::matches(query, &[e.tool.as_deref().unwrap_or(""), &e.server, e.message.as_deref().unwrap_or("")])
+        })
     }
 
     /// Server names seen in the log, sorted.
@@ -212,11 +217,17 @@ mod tests {
         assert_eq!(log.events.len(), CAPACITY);
         assert_eq!(log.events[0].ts, 5);
         let mut log = ActivityLog::default();
-        log.append(vec![ev(1, "call", "a"), ev(2, "error", "b"), ev(3, "call", "b")], Cursor::default());
-        let pick = |s, k| log.filtered(s, k).map(|e| e.ts).collect::<Vec<_>>();
-        assert_eq!(pick(None, None), [3, 2, 1]);
-        assert_eq!(pick(Some("b"), None), [3, 2]);
-        assert_eq!(pick(None, Some("call")), [3, 1]);
+        let mut failed = ev(2, "error", "b");
+        (failed.tool, failed.message) = (Some("read_file".into()), Some("ENOENT: no such file".into()));
+        log.append(vec![ev(1, "call", "a"), failed, ev(3, "call", "b")], Cursor::default());
+        let pick = |s, k, q| log.filtered(s, k, q).map(|e| e.ts).collect::<Vec<_>>();
+        assert_eq!(pick(None, None, ""), [3, 2, 1]);
+        assert_eq!(pick(Some("b"), None, ""), [3, 2]);
+        assert_eq!(pick(None, Some("call"), ""), [3, 1]);
+        assert_eq!(pick(None, None, "enoent"), [2], "message");
+        assert_eq!(pick(None, None, "READ_FILE"), [2], "tool");
+        assert_eq!(pick(None, None, "b"), [3, 2], "server");
+        assert_eq!(pick(None, Some("call"), "b"), [3], "search and chips combine");
         assert_eq!(log.servers(), ["a", "b"]);
         assert_eq!(log.events.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2, 3]);
     }

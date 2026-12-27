@@ -7,8 +7,8 @@ mod servers;
 mod settings;
 mod tools;
 
-use rune::{Color, Cx, El, ScrollSpec, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit};
+use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextInput};
 
 use crate::state::{State, TABS, Tab};
 
@@ -125,6 +125,26 @@ pub(crate) fn card(k: &Kit) -> El {
 /// A callout for something that failed to load.
 pub(crate) fn load_error(k: &Kit, title: impl Into<String>, err: &str) -> El {
     Callout::danger().title(title.into()).description(err.to_owned()).build(k)
+}
+
+/// A search field. Its clear button and Escape empty it.
+pub(crate) fn search_box(k: &Kit, key: &str, placeholder: &str, edit: &TextEdit, field: fn(&mut State) -> &mut TextEdit) -> El {
+    let mut input = TextInput::new(edit)
+        .label(placeholder.to_owned())
+        .placeholder(placeholder.to_owned())
+        .leading_icon(k.glyph.search)
+        .on_edit(field)
+        .on_key_preview(move |s: &mut State, ev: &KeyEvent, _: &mut Tx| {
+            let clear = ev.key == Key::Escape && !field(s).text.is_empty();
+            if clear {
+                *field(s) = TextEdit::default();
+            }
+            clear
+        });
+    if !edit.text.is_empty() {
+        input = input.clear_button().clear_button_label("Clear search").on_action(move |s: &mut State, _: &mut Tx| *field(s) = TextEdit::default());
+    }
+    input.build(k).key(key.to_owned())
 }
 
 /// A small toggle button for filters and enum choices.

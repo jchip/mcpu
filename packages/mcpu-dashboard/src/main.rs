@@ -15,6 +15,7 @@ mod notify;
 mod oauth;
 mod probe;
 mod scan;
+mod search;
 mod settings;
 mod state;
 mod targets;
@@ -161,6 +162,15 @@ const SCENES: &[Scene] = &[
     ("activity-errors", |s| {
         fixtures(s, Tab::Activity);
         s.filter_kind = Some("error".to_owned());
+    }),
+    ("activity-search", |s| {
+        fixtures(s, Tab::Activity);
+        s.filter_server = Some("filesystem".to_owned());
+        s.activity_search = rune::TextEdit::new("read_file");
+    }),
+    ("activity-search-empty", |s| {
+        fixtures(s, Tab::Activity);
+        s.activity_search = rune::TextEdit::new("nothing like this");
     }),
     ("configs-project", |s| {
         fixtures(s, Tab::Servers);
