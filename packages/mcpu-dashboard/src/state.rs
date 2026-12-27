@@ -12,9 +12,9 @@ use rune::{TextEdit, Waker};
 
 use crate::activity::{self, ActivityEvent, ActivityLog, Cursor};
 use crate::cli::{self, Cli, Fail, Limit, Runner, Tool};
-use crate::config::{self, Loaded};
+use crate::config::{self, Loaded, ServerConfig};
 use crate::form::Form;
-use crate::format::parse_iso;
+use crate::format::{now_ms, parse_iso};
 use crate::oauth::store::{Meta, Store, entry_key, normalize_url};
 use crate::oauth::{Auth, LoginReq};
 use crate::probe::{Probe, Prober};
@@ -60,6 +60,31 @@ pub enum AuthAction {
     Refresh,
     Logout,
 }
+
+/// What a server's login badge shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoginState {
+    LoggedIn,
+    Expired,
+    /// The auth probe is running.
+    Checking,
+    /// The server answers without a login.
+    Open,
+    Unreachable,
+    LoggedOut,
+}
+
+/// The Servers view's status filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerFilter {
+    LoggedIn,
+    /// Not logged in, or the login expired.
+    NeedsLogin,
+    /// Unreachable, or the last automatic refresh failed.
+    Errors,
+}
+
+pub const SERVER_FILTERS: [(ServerFilter, &str); 3] = [(ServerFilter::LoggedIn, "Logged in"), (ServerFilter::NeedsLogin, "Needs login"), (ServerFilter::Errors, "Errors")];
 
 /// A login, refresh or logout in flight, by store key.
 pub struct AuthJob {
@@ -113,6 +138,8 @@ pub struct State {
     pub notice: Option<String>,
     /// Show header and env values unmasked.
     pub reveal: bool,
+    pub server_search: TextEdit,
+    pub server_filter: Option<ServerFilter>,
 
     pub paths: Paths,
     pub settings: Settings,
@@ -185,6 +212,8 @@ impl State {
             tab: Tab::Servers,
             notice: None,
             reveal: false,
+            server_search: TextEdit::default(),
+            server_filter: None,
             store: Store::new(&paths.config_home),
             paths,
             settings,
@@ -595,6 +624,35 @@ impl State {
         self.auth_jobs.get(&entry_key(server, url))
     }
 
+    /// The login state of a server that can log in. The probe only counts when not logged in.
+    pub fn login_state(&self, server: &str, url: &str) -> LoginState {
+        let meta = self.auth_meta(server, url).filter(|m| m.logged_in);
+        if let Some(m) = meta {
+            let expired = m.tokens_expire_at.as_deref().and_then(parse_iso).is_some_and(|t| t <= now_ms());
+            return if expired { LoginState::Expired } else { LoginState::LoggedIn };
+        }
+        match self.probe(url) {
+            Some(None) => LoginState::Checking,
+            Some(Some(Probe::Open)) => LoginState::Open,
+            Some(Some(Probe::Unreachable(_))) => LoginState::Unreachable,
+            _ => LoginState::LoggedOut,
+        }
+    }
+
+    /// Whether the Servers view shows `server` under its search and status filter.
+    pub fn server_shown(&self, server: &ServerConfig) -> bool {
+        if !crate::search::matches(&self.server_search.text, &[&server.name, &server.target()]) {
+            return false;
+        }
+        let Some(filter) = self.server_filter else { return true };
+        let Some((url, _)) = server.oauth_target() else { return false };
+        match (filter, self.login_state(&server.name, url)) {
+            (ServerFilter::LoggedIn, state) => state == LoginState::LoggedIn,
+            (ServerFilter::NeedsLogin, state) => matches!(state, LoginState::LoggedOut | LoginState::Expired),
+            (ServerFilter::Errors, state) => state == LoginState::Unreachable || self.refresh_failed(&entry_key(&server.name, url)).is_some(),
+        }
+    }
+
     /// Probes HTTP servers that are not logged in and not probed yet, off the UI thread.
     fn probe_servers(&mut self) {
         let urls: Vec<String> = self
@@ -795,6 +853,35 @@ mod tests {
 
     fn names(s: &State) -> Vec<String> {
         s.configs.iter().map(|e| e.target.location(&s.paths)).collect()
+    }
+
+    fn shown(s: &State) -> Vec<&str> {
+        s.loaded.servers.iter().filter(|sv| s.server_shown(sv)).map(|sv| sv.name.as_str()).collect()
+    }
+
+    #[test]
+    fn servers_filter_by_search_and_login_state() {
+        let mut s = State::with_fixtures();
+        assert_eq!(shown(&s).len(), s.loaded.servers.len());
+        s.server_search = TextEdit::new("FIGMA");
+        assert_eq!(shown(&s), ["figma", "figma-desktop"], "name");
+        s.server_search = TextEdit::new("npx server-filesystem");
+        assert_eq!(shown(&s), ["filesystem"], "command and args");
+        s.server_search = TextEdit::new("127.0.0.1");
+        assert_eq!(shown(&s), ["figma-desktop"], "URL");
+
+        s.server_search = TextEdit::default();
+        s.server_filter = Some(ServerFilter::LoggedIn);
+        assert_eq!(shown(&s), ["linear"]);
+        s.server_filter = Some(ServerFilter::NeedsLogin);
+        assert_eq!(shown(&s), ["figma", "notion", "atlassian"], "expired or logged out");
+        s.server_filter = Some(ServerFilter::Errors);
+        assert_eq!(shown(&s), ["staging"]);
+        s.refresh_retry.insert(entry_key("figma", "https://mcp.figma.com/mcp"), (0, "invalid_grant".into()));
+        assert_eq!(shown(&s), ["figma", "staging"], "failed automatic refresh");
+        s.server_search = TextEdit::new("fig");
+        assert_eq!(shown(&s), ["figma"], "search and filter combine");
+        assert_eq!(s.login_state("figma-desktop", "http://127.0.0.1:3845/mcp"), LoginState::Open);
     }
 
     #[test]

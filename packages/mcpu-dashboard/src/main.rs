@@ -94,6 +94,19 @@ const SCENES: &[Scene] = &[
         s.refresh_retry.insert(key.clone(), (0, "invalid_grant: refresh token expired".to_owned()));
         s.settings.auto_refresh_servers.insert(key, false);
     }),
+    ("servers-search", |s| {
+        fixtures(s, Tab::Servers);
+        s.server_search = rune::TextEdit::new("figma");
+    }),
+    ("servers-needs-login", |s| {
+        fixtures(s, Tab::Servers);
+        s.server_filter = Some(state::ServerFilter::NeedsLogin);
+    }),
+    ("servers-search-empty", |s| {
+        fixtures(s, Tab::Servers);
+        s.server_search = rune::TextEdit::new("figma");
+        s.server_filter = Some(state::ServerFilter::Errors);
+    }),
     ("tools", |s| {
         tool_scene(s, "filesystem", 0);
         if let Some(form) = &mut s.form {

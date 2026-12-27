@@ -46,6 +46,14 @@ impl ServerConfig {
         }
     }
 
+    /// The command line, or the URL.
+    pub fn target(&self) -> String {
+        match &self.transport {
+            Transport::Stdio { command, args, .. } => std::iter::once(command).chain(args).cloned().collect::<Vec<_>>().join(" "),
+            Transport::Http { url, .. } | Transport::WebSocket { url } => url.clone(),
+        }
+    }
+
     /// URL and OAuth config of an HTTP server that can log in: one without a credential header.
     pub fn oauth_target(&self) -> Option<(&str, Option<&OAuthConfig>)> {
         match &self.transport {

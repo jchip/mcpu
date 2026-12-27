@@ -570,3 +570,21 @@ fn search_text_persists_across_tabs() {
     assert_eq!(rt.state.activity_search.text, "linear");
     assert!(rt.find("event-3").is_some() && rt.find("event-6").is_none());
 }
+
+#[test]
+fn servers_search_and_status_chips_filter_cards() {
+    let mut rt = runtime(State::with_fixtures());
+    type_into(&mut rt, "server-search", "linear");
+    assert!(rt.find("server-linear").is_some() && rt.find("server-github").is_none());
+    key(&mut rt, rune::Key::Escape);
+    assert!(rt.find("server-github").is_some());
+    press(&mut rt, "server-filter-needs-login");
+    assert!(rt.find("server-notion").is_some() && rt.find("server-linear").is_none() && rt.find("server-github").is_none());
+    type_into(&mut rt, "server-search", "linear");
+    assert!(rt.find("servers-empty").is_some());
+    press(&mut rt, "server-filter-all");
+    assert!(rt.find("server-linear").is_some());
+    press(&mut rt, "tab-tools");
+    press(&mut rt, "tab-servers");
+    assert_eq!(rt.state.server_search.text, "linear", "kept across tabs");
+}

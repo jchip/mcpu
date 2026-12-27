@@ -3,15 +3,25 @@
 use rune::{El, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Switch};
 
-use super::{card, hint, load_error, mono, muted, scroll_body};
+use super::{card, choice, hint, load_error, mono, muted, scroll_body, search_box};
 use crate::config::{ServerConfig, Transport};
 use crate::format::{duration, now_ms, parse_iso, shown};
 use crate::oauth::store::entry_key;
 use crate::probe::Probe;
-use crate::state::{AuthAction, State};
+use crate::state::{AuthAction, LoginState, SERVER_FILTERS, State};
 
 pub fn view(s: &State, k: &Kit) -> El {
-    let toolbar = row().w_full().items_center().gap(12.0).child(el().grow(1.0)).child(
+    let mut toolbar = row()
+        .w_full()
+        .items_center()
+        .gap(6.0)
+        .child(search_box(k, "server-search", "Search name, URL or command", &s.server_search, |s| &mut s.server_search).w(280.0).shrink().min_w(120.0).mr(6.0))
+        .child(choice("All", s.server_filter.is_none()).on_press(|s: &mut State| s.server_filter = None).build(k).key("server-filter-all"));
+    for (filter, label) in SERVER_FILTERS {
+        let key = format!("server-filter-{}", label.to_lowercase().replace(' ', "-"));
+        toolbar = toolbar.child(choice(label, s.server_filter == Some(filter)).on_press(move |s: &mut State| s.server_filter = Some(filter)).build(k).key(key));
+    }
+    let toolbar = toolbar.child(el().grow(1.0)).child(
         Switch::new(s.reveal).standard().label("Show secrets").key("reveal").on_toggle(|s: &mut State| s.reveal = !s.reveal).build(k),
     );
     let mut body = scroll_body("servers");
@@ -28,8 +38,13 @@ pub fn view(s: &State, k: &Kit) -> El {
         let msg = if active.sources.is_empty() { "No config files found." } else { "No servers configured." };
         body = body.child(muted(k, msg));
     }
-    for server in &s.loaded.servers {
+    let mut shown = 0;
+    for server in s.loaded.servers.iter().filter(|sv| s.server_shown(sv)) {
         body = body.child(server_card(s, k, server));
+        shown += 1;
+    }
+    if shown == 0 && !s.loaded.servers.is_empty() {
+        body = body.child(muted(k, "No servers match.").key("servers-empty"));
     }
     col().w_full().grow(1.0).min_h(0.0).gap(12.0).child(toolbar).child(body)
 }
@@ -50,12 +65,12 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
         head = head.child(hint(k, "auth by header"));
     }
 
-    let (target, headers, env) = match &server.transport {
-        Transport::Stdio { command, args, env } => (std::iter::once(command).chain(args).cloned().collect::<Vec<_>>().join(" "), None, Some(env)),
-        Transport::Http { url, headers, .. } => (url.clone(), Some(headers), None),
-        Transport::WebSocket { url } => (url.clone(), None, None),
+    let (headers, env) = match &server.transport {
+        Transport::Stdio { env, .. } => (None, Some(env)),
+        Transport::Http { headers, .. } => (Some(headers), None),
+        Transport::WebSocket { .. } => (None, None),
     };
-    let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(mono(k, target).color(c.text_muted));
+    let mut card = card(k).key(format!("server-{}", server.name)).child(head).child(mono(k, server.target()).color(c.text_muted));
     if let Some((url, _)) = server.oauth_target()
         && let Some(Some(Probe::Unreachable(e))) = s.probe(url)
     {
@@ -135,24 +150,20 @@ fn small(label: &str, variant: ButtonVariant) -> Button {
 
 /// Login state badge and buttons for a server that can log in.
 fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> El {
-    let meta = s.auth_meta(server, url);
-    let logged_in = meta.is_some_and(|m| m.logged_in);
-    let expires = meta.filter(|_| logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
-    let expired = expires.is_some_and(|t| t <= now_ms());
+    let state = s.login_state(server, url);
+    let expires = s.auth_meta(server, url).filter(|m| m.logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
     if let Some(t) = expires {
         let now = now_ms();
-        let when = if expired { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
+        let when = if t <= now { format!("expired {} ago", duration((now - t) as f64 / 1000.0)) } else { format!("expires in {}", duration((t - now) as f64 / 1000.0)) };
         head = head.child(hint(k, when).key(format!("expiry-{server}")));
     }
-    // The probe only matters when not logged in.
-    let probe = if logged_in { None } else { s.probe(url) };
-    let badge = match (logged_in, expired, probe) {
-        (true, false, _) => Badge::new("Logged in").variant(BadgeVariant::Success),
-        (true, true, _) => Badge::new("Expired").variant(BadgeVariant::Warning),
-        (_, _, Some(None)) => Badge::new("Checking…").variant(BadgeVariant::Subtle),
-        (_, _, Some(Some(Probe::Open))) => Badge::new("No login needed").variant(BadgeVariant::Success),
-        (_, _, Some(Some(Probe::Unreachable(_)))) => Badge::new("Unreachable").variant(BadgeVariant::Warning),
-        _ => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
+    let badge = match state {
+        LoginState::LoggedIn => Badge::new("Logged in").variant(BadgeVariant::Success),
+        LoginState::Expired => Badge::new("Expired").variant(BadgeVariant::Warning),
+        LoginState::Checking => Badge::new("Checking…").variant(BadgeVariant::Subtle),
+        LoginState::Open => Badge::new("No login needed").variant(BadgeVariant::Success),
+        LoginState::Unreachable => Badge::new("Unreachable").variant(BadgeVariant::Warning),
+        LoginState::LoggedOut => Badge::new("Not logged in").variant(BadgeVariant::Neutral),
     };
     head = head.child(badge.build(k).key(format!("auth-state-{server}")));
 
@@ -170,8 +181,8 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         }
         return head;
     }
-    if logged_in {
-        if expired {
+    if matches!(state, LoginState::LoggedIn | LoginState::Expired) {
+        if state == LoginState::Expired {
             let n = name.clone();
             head = head.child(
                 small("Refresh", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&n, AuthAction::Refresh)).build(k).key(format!("refresh-{server}")),
@@ -179,9 +190,9 @@ fn auth_controls(s: &State, k: &Kit, server: &str, url: &str, mut head: El) -> E
         }
         return head.child(small("Log out", ButtonVariant::Outline).on_press(move |s: &mut State| s.start_auth(&name, AuthAction::Logout)).build(k).key(key));
     }
-    match probe {
-        Some(None) | Some(Some(Probe::Open)) => return head,
-        Some(Some(Probe::Unreachable(_))) => {
+    match state {
+        LoginState::Checking | LoginState::Open => return head,
+        LoginState::Unreachable => {
             let u = url.to_owned();
             head = head.child(small("Retry", ButtonVariant::Ghost).on_press(move |s: &mut State| s.retry_probe(&u)).build(k).key(format!("retry-{server}")));
         }
