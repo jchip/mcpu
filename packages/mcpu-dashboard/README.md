@@ -13,6 +13,12 @@ cargo run            # opens the window
 cargo test           # data layer, OAuth flow and headless view tests
 ```
 
+### macOS app
+
+`./bundle.sh --install` builds a release `mcpu Dashboard.app` and copies it to `~/Applications`, where Spotlight, Finder and the Dock find it.
+Without `--install` it only builds `target/release/mcpu Dashboard.app`.
+Apps opened from Finder get a bare `PATH`, so the app's launcher loads your login shell's `PATH` first; that is how it finds `mcpu` and `node`.
+
 `rust-toolchain.toml` pins Rust 1.99.1, the toolchain the pinned Rune rev needs.
 Older cargo (1.95) cannot read Rune's workspace manifest and reports "no matching package named `rune`".
 
