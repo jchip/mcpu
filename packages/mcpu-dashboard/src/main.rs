@@ -206,6 +206,18 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Settings);
         s.select_config(3);
     }),
+    ("nav-expanded", |s| {
+        fixtures(s, Tab::Tools);
+        s.select_config(1);
+    }),
+    ("nav-group-collapsed", |s| {
+        fixtures(s, Tab::Servers);
+        s.toggle_group("projects");
+    }),
+    ("nav-rail", |s| {
+        fixtures(s, Tab::Activity);
+        s.toggle_sidebar();
+    }),
 ];
 
 /// Loads settings. A broken settings file is reported and left untouched: nothing is saved.

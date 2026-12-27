@@ -47,7 +47,9 @@ Point `HOME` and the `XDG_*` dirs at a scratch folder to keep such runs away fro
 
 ## Config picker
 
-The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one makes it the active config.
+The sidebar has the views on top and the config picker below. It lists mcpu configs grouped as User, Projects and Files. Picking one makes it the active config.
+
+- Each group header shows its count and collapses the group. The toggle at the top shrinks the sidebar to a rail of view icons. Both states are saved.
 
 - A **target** is the user config, a project dir with `.config/mcpu/config.json` or `config.local.json`, or a config file.
 - Its **sources** are the files mcpu would load, highest priority first: the `--config` file, the project's `config.local.json` and `config.json`, then `$XDG_CONFIG_HOME/mcpu/config.json`.
@@ -55,7 +57,7 @@ The sidebar lists mcpu configs grouped as User, Projects and Files. Picking one 
 - The scan runs off the UI thread. It goes 4 levels deep, skips `node_modules`, `.git`, `target`, `dist` and hidden dirs other than `.config`, and stops after 20,000 dirs.
 - **Add** takes a typed folder or file path. **Browse…** opens the native picker. **Refresh** rescans, re-reads the active config and probes its servers again.
 - The active config's files are re-read when one changes, appears or goes away (checked about once a second), and right before each login. If the selected tool server's entry changed, its tools are listed again.
-- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs?, autoRefresh?, autoRefreshServers? }`. A file that fails to parse is left alone and nothing is saved.
+- Settings live in `$XDG_CONFIG_HOME/mcpu/dashboard.json` as `{ scanFolders, recent, mcpu?, toolTimeoutSecs?, autoRefresh?, autoRefreshServers?, sidebarCollapsed?, collapsedGroups? }`. A file that fails to parse is left alone and nothing is saved.
 
 ## Views
 

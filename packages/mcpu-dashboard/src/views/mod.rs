@@ -3,11 +3,12 @@
 mod activity;
 mod configs;
 mod fence;
+mod nav;
 mod servers;
 mod settings;
 mod tools;
 
-use rune::{Color, Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
+use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextInput};
 
 use crate::state::{State, TABS, Tab};
@@ -58,46 +59,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         );
     }
     let main = main.child(body);
-    row().key("root").w_full().h_full().fill(k.c.bg_base).child(sidebar(s, &k)).child(main)
-}
-
-fn sidebar(s: &State, k: &Kit) -> El {
-    let c = &k.c;
-    let mut nav = col().key("nav").gap(2.0).role("tablist").label("Views");
-    for (tab, name) in TABS {
-        let selected = s.tab == tab;
-        nav = nav.child(
-            row()
-                .key(format!("tab-{tab:?}").to_lowercase())
-                .role("tab")
-                .label(name)
-                .checked(selected)
-                .focusable(true)
-                .w_full()
-                .h(30.0)
-                .px(10.0)
-                .radius(k.radius.md)
-                .items_center()
-                .fill(if selected { c.layer_03 } else { Color::TRANSPARENT })
-                .hover_fill(if selected { c.layer_03 } else { c.hover })
-                .on_press(move |s: &mut State| s.show_tab(tab))
-                .child(text(name).font(if selected { k.ty.ui_medium } else { k.ty.ui }).color(if selected { c.text_base } else { c.text_muted })),
-        );
-    }
-
-    col()
-        .key("sidebar")
-        .w(260.0)
-        .h_full()
-        .padding(12.0)
-        .gap(16.0)
-        .fill(c.layer_01)
-        .border(1.0, c.border_muted)
-        .child(text("mcpu").font(k.ty.body_medium).color(c.text_base).px(10.0).pt(6.0))
-        .child(nav)
-        .child(text("CONFIG").font(k.ty.small_medium).color(c.text_faint).px(10.0))
-        .child(configs::picker(s, k))
-        .child(configs::add_controls(s, k))
+    row().key("root").w_full().h_full().fill(k.c.bg_base).child(nav::sidebar(s, &k)).child(main)
 }
 
 /// A scrolling column that fills the rest of the main pane.

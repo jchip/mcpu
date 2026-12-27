@@ -608,3 +608,46 @@ fn tool_search_matches_name_or_description_and_survives_server_changes() {
     press(&mut rt, "action");
     assert!(rt.find("tool-list_issues").is_some());
 }
+
+#[test]
+fn config_groups_collapse_and_keep_their_counts() {
+    let mut rt = runtime(State::with_fixtures());
+    assert!(rt.find("group-count-projects").is_some());
+    assert!(rt.find("config-1").is_some() && rt.find("config-3").is_some());
+    press(&mut rt, "group-projects");
+    assert!(rt.find("config-1").is_none() && rt.find("config-3").is_none(), "projects hidden");
+    assert!(rt.find("config-0").is_some() && rt.find("config-4").is_some(), "other groups stay open");
+    assert!(rt.find("group-count-projects").is_some(), "the header and its count stay");
+    assert!(rt.state.settings.collapsed_groups.contains("projects"));
+    press(&mut rt, "group-projects");
+    assert!(rt.find("config-1").is_some());
+    assert!(rt.state.settings.collapsed_groups.is_empty());
+}
+
+#[test]
+fn sidebar_collapses_to_a_rail_of_view_tabs() {
+    let mut rt = runtime(State::with_fixtures());
+    press(&mut rt, "sidebar-toggle");
+    assert!(rt.state.settings.sidebar_collapsed);
+    assert!(rt.find("configs").is_none() && rt.find("add-path").is_none(), "rail has no config picker");
+    press(&mut rt, "tab-activity");
+    assert_eq!(rt.state.tab, Tab::Activity, "rail icons switch views");
+    press(&mut rt, "sidebar-toggle");
+    assert!(!rt.state.settings.sidebar_collapsed);
+    assert!(rt.find("configs").is_some() && rt.find("add-path").is_some());
+}
+
+#[test]
+fn collapse_states_are_saved_in_settings() {
+    let root = crate::targets::tests::temp_dir("nav-collapse");
+    let file = root.join("dashboard.json");
+    let mut s = State::with_fixtures();
+    s.settings_path = Some(file.clone());
+    let mut rt = runtime(s);
+    press(&mut rt, "group-files");
+    press(&mut rt, "sidebar-toggle");
+    let saved = crate::settings::Settings::load(&file, &rt.state.paths).unwrap();
+    assert!(saved.sidebar_collapsed);
+    assert_eq!(saved.collapsed_groups.into_iter().collect::<Vec<_>>(), ["files"]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
