@@ -10,3 +10,4 @@ coverage
 .local
 .worktrees
 site-pub
+.config
