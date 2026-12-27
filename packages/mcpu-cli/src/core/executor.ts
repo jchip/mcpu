@@ -484,7 +484,9 @@ export async function executeServersCommand(
     } else {
       let output = '';
 
-      if (configs.size === 0) {
+      if (configs.size === 0 && allConfigs.size > 0) {
+        output += `No servers match "${args.pattern}" (${allConfigs.size} configured).\n`;
+      } else if (configs.size === 0) {
         output += 'No MCP servers configured.\n\n';
         output += 'Configure servers in one of these locations:\n';
         output += '  - .config/mcpu/config.local.json (local project config, gitignored)\n';
