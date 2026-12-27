@@ -403,20 +403,20 @@ footer nav a:hover { color: var(--text); }
   <section class="block" id="savings" aria-labelledby="savings-title">
     <div class="wrap">
       <p class="kicker">Token savings</p>
-      <h2 id="savings-title">92 tools in under 12 KB of schema</h2>
+      <h2 id="savings-title">117 tools in under 26 KB of schema</h2>
       <p class="intro">MCP tool schemas are verbose. Playwright alone needs about 11 KB. mcpu compresses schemas into a compact format designed for AI consumption. These numbers come from <code>mcpu-stat</code>.</p>
 
       <div class="savings">
-        <div class="bars" role="group" aria-label="Total schema size for 92 tools">
-          <h3>Total schema size, 92 tools</h3>
-          <div class="bar"><span class="k">MCP native</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="v">72.2 KB</span></div>
-          <div class="bar full"><span class="k">MCPU full</span><span class="track"><span class="fill" style="width:48.5%"></span></span><span class="v">35.0 KB</span></div>
-          <div class="bar compact"><span class="k">MCPU compact</span><span class="track"><span class="fill" style="width:16.3%"></span></span><span class="v">11.8 KB</span></div>
+        <div class="bars" role="group" aria-label="Total schema size for 117 tools">
+          <h3>Total schema size, 117 tools</h3>
+          <div class="bar"><span class="k">MCP native</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="v">163.8 KB</span></div>
+          <div class="bar full"><span class="k">MCPU full</span><span class="track"><span class="fill" style="width:66.1%"></span></span><span class="v">108.2 KB</span></div>
+          <div class="bar compact"><span class="k">MCPU compact</span><span class="track"><span class="fill" style="width:15.6%"></span></span><span class="v">25.5 KB</span></div>
         </div>
 
         <div class="table-wrap" role="region" aria-labelledby="stats-caption" tabindex="0">
           <table>
-            <caption id="stats-caption">MCPU schema size statistics. The “Compact” format uses abbreviated type notation and omits redundant metadata, reducing 92 tools from 72KB to under 12KB.</caption>
+            <caption id="stats-caption">MCPU schema size statistics. The “Compact” format uses abbreviated type notation and omits redundant metadata, reducing 117 tools from 164KB to under 26KB.</caption>
             <thead>
               <tr>
                 <th scope="col">Server</th>
@@ -435,9 +435,11 @@ footer nav a:hover { color: var(--text); }
               <tr><td>chrome-dev</td><td>26</td><td>12.9 KB</td><td>9.3 KB</td><td class="d">-28%</td><td class="hl">3.5 KB</td><td class="hl d">-73%</td></tr>
               <tr><td>context7</td><td>2</td><td>2.9 KB</td><td>2.7 KB</td><td class="d">-9%</td><td class="hl">833 B</td><td class="hl d">-72%</td></tr>
               <tr><td>tasks</td><td>20</td><td>25.6 KB</td><td>5.3 KB</td><td class="d">-79%</td><td class="hl">2.2 KB</td><td class="hl d">-91%</td></tr>
+              <tr><td>atlassian</td><td>18</td><td>67.4 KB</td><td>52.6 KB</td><td class="d">-22%</td><td class="hl">11.8 KB</td><td class="hl d">-83%</td></tr>
+              <tr><td>glean</td><td>7</td><td>24.2 KB</td><td>20.6 KB</td><td class="d">-15%</td><td class="hl">1.9 KB</td><td class="hl d">-92%</td></tr>
             </tbody>
             <tfoot>
-              <tr><td>Total</td><td>92</td><td>72.2 KB</td><td>35.0 KB</td><td class="d">-51%</td><td class="hl">11.8 KB</td><td class="hl d">-84%</td></tr>
+              <tr><td>Total</td><td>117</td><td>163.8 KB</td><td>108.2 KB</td><td class="d">-34%</td><td class="hl">25.5 KB</td><td class="hl d">-84%</td></tr>
             </tfoot>
           </table>
         </div>
@@ -461,7 +463,7 @@ footer nav a:hover { color: var(--text); }
           <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></span>
           <h3>Schema compression</h3>
           <p>A compact format with abbreviated type notation and no redundant metadata cuts schema size by up to 90%.</p>
-          <p class="stat"><b>72.2 KB → 11.8 KB</b> for 92 tools</p>
+          <p class="stat"><b>163.8 KB → 25.5 KB</b> for 117 tools</p>
         </article>
         <article class="card">
           <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h13"/></svg></span>
