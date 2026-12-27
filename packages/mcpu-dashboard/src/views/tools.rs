@@ -2,10 +2,10 @@
 
 use rune::{Color, El, ScrollSpec, TextStyle, col, el, row, text};
 use rune_kit::syntax::{Highlighter, SyntaxTheme};
-use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextAreaMetrics, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, Checkbox, ControlSize, Kit, Markdown, MarkdownStyle, TextArea, TextInput};
 
 use super::fence::{doc_preview, prep_doc};
-use super::{choice, hint, load_error, mono, muted, search_box};
+use super::{choice, hint, json_area, load_error, mono, muted, search_box};
 use crate::cli::{Fail, Tool};
 use crate::form::{Field, FieldKind, Form, value_text};
 use crate::state::{State, is_web_link};
@@ -233,18 +233,7 @@ fn form_view(_s: &State, k: &Kit, _tool: &Tool, form: &Form) -> El {
             out = out.child(Callout::warning().title("Still editing as JSON").description(note.clone()).build(k).key("json-note"));
         }
         // Monospace, like the schema box below it.
-        let mut mono_kit = k.clone();
-        mono_kit.metrics.text_area = Some(TextAreaMetrics { style: k.ty.mono, ..TextAreaMetrics::kit(k) });
-        return out.child(
-            TextArea::new(&form.json)
-                .label("Parameters (JSON)")
-                .rows(6)
-                .width(None)
-                .return_inserts_newline(true)
-                .on_edit_opt(|s: &mut State| s.form.as_mut().map(|f| &mut f.json))
-                .build(&mono_kit)
-                .key("params-json"),
-        );
+        return out.child(json_area(k, &form.json, "Parameters (JSON)", 6, |s| s.form.as_mut().map(|f| &mut f.json)).key("params-json"));
     }
     if form.fields.is_empty() {
         return out.child(hint(k, "This tool takes no parameters."));

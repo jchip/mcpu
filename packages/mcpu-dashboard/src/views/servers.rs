@@ -1,16 +1,20 @@
 //! Servers & auth: the active config's merged servers, file errors, and OAuth login state.
 
 use rune::{El, col, el, row, text};
-use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Switch};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Callout, ControlSize, Kit, Switch};
 
 use super::{card, choice, hint, load_error, mono, muted, scroll_body, search_box};
 use crate::config::{ServerConfig, Transport};
+use crate::editor::Deleting;
 use crate::format::{duration, now_ms, parse_iso, shown};
 use crate::oauth::store::entry_key;
 use crate::probe::Probe;
 use crate::state::{AuthAction, LoginState, SERVER_FILTERS, State};
 
 pub fn view(s: &State, k: &Kit) -> El {
+    if let Some(e) = &s.editor {
+        return super::editor::view(s, e, k);
+    }
     let mut toolbar = row()
         .w_full()
         .items_center()
@@ -21,9 +25,10 @@ pub fn view(s: &State, k: &Kit) -> El {
         let key = format!("server-filter-{}", label.to_lowercase().replace(' ', "-"));
         toolbar = toolbar.child(choice(label, s.server_filter == Some(filter)).on_press(move |s: &mut State| s.server_filter = Some(filter)).build(k).key(key));
     }
-    let toolbar = toolbar.child(el().grow(1.0)).child(
-        Switch::new(s.reveal).standard().label("Show secrets").key("reveal").on_toggle(|s: &mut State| s.reveal = !s.reveal).build(k),
-    );
+    let toolbar = toolbar
+        .child(el().grow(1.0))
+        .child(Switch::new(s.reveal).standard().label("Show secrets").key("reveal").on_toggle(|s: &mut State| s.toggle_reveal()).build(k))
+        .child(small("Add server", ButtonVariant::Outline).disabled(s.active.is_none()).on_press(|s: &mut State| s.open_add()).build(k).key("server-add"));
     let mut body = scroll_body("servers");
     let Some(active) = &s.active else {
         return body.child(muted(k, "Pick a config in the sidebar."));
@@ -64,6 +69,10 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     } else if matches!(server.transport, Transport::Http { .. }) {
         head = head.child(hint(k, "auth by header"));
     }
+    let (edit, delete) = (server.name.clone(), server.name.clone());
+    head = head
+        .child(small("Edit", ButtonVariant::Ghost).on_press(move |s: &mut State| s.open_edit(&edit)).build(k).key(format!("edit-{}", server.name)))
+        .child(small("Delete", ButtonVariant::Ghost).on_press(move |s: &mut State| s.ask_delete(&delete)).build(k).key(format!("delete-{}", server.name)));
 
     let (headers, env) = match &server.transport {
         Transport::Stdio { env, .. } => (None, Some(env)),
@@ -118,7 +127,26 @@ fn server_card(s: &State, k: &Kit, server: &ServerConfig) -> El {
     if let Some(url) = s.auth_job(&server.name, server.oauth_target().map_or("", |t| t.0)).and_then(|j| j.url.clone()) {
         card = card.child(hint(k, "If the browser did not open, visit:")).child(mono(k, url).key(format!("auth-url-{}", server.name)));
     }
-    card
+    match &s.deleting {
+        Some(d) if d.name == server.name => card.child(confirm_delete(s, k, d)),
+        _ => card,
+    }
+}
+
+/// Asks before a delete, and says the login stays.
+fn confirm_delete(s: &State, k: &Kit, d: &Deleting) -> El {
+    let file = s.paths.tilde(d.path());
+    let mut c = Callout::danger()
+        .title(format!("Delete {}?", d.name))
+        .description(format!(
+            "This removes it from {file}. The file as it was is kept in {file}.bak. Its OAuth login is not touched; log out first to remove that too."
+        ))
+        .action(small("Delete", ButtonVariant::Danger).on_press(|s: &mut State| s.confirm_delete()).build(k).key("delete-confirm"))
+        .action(small("Cancel", ButtonVariant::Ghost).on_press(|s: &mut State| s.deleting = None).build(k).key("delete-cancel"));
+    if let Some(e) = &d.error {
+        c = c.child(text(e.clone()).font(k.ty.ui).color(k.c.danger.fg).wrap().w_full().key("delete-error"));
+    }
+    c.build(k).key(format!("confirm-delete-{}", d.name))
 }
 
 /// The login's own auto-refresh switch, and why its last automatic refresh failed.

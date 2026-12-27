@@ -651,3 +651,75 @@ fn collapse_states_are_saved_in_settings() {
     assert_eq!(saved.collapsed_groups.into_iter().collect::<Vec<_>>(), ["files"]);
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+// --- Editing servers ---
+
+const HOME_CONFIG: &str = r#"{ "execEnabled": false, "linear": { "url": "https://mcp.linear.app/mcp" }, "fs": { "command": "fs-mcp", "env": { "K": "v" } } }"#;
+
+fn user_config(rt: &Runtime<State>) -> serde_json::Map<String, Value> {
+    serde_json::from_str(&std::fs::read_to_string(rt.state.paths.user_config()).unwrap()).unwrap()
+}
+
+#[test]
+fn add_server_through_the_form_writes_the_user_config() {
+    let mut rt = runtime(State::in_home("view-add", HOME_CONFIG));
+    press(&mut rt, "server-add");
+    assert!(rt.find("editor").is_some() && rt.find("server-linear").is_none(), "the editor replaces the list");
+    type_into(&mut rt, "editor-name", "notion");
+    type_into(&mut rt, "editor-url", "https://mcp.notion.com/mcp");
+    press(&mut rt, "editor-save");
+    assert!(rt.find("editor").is_none() && rt.find("server-notion").is_some());
+    let keys: Vec<String> = user_config(&rt).keys().cloned().collect();
+    assert_eq!(keys, ["execEnabled", "linear", "fs", "notion"]);
+}
+
+#[test]
+fn edit_switches_between_form_and_json_and_shows_save_errors() {
+    let mut rt = runtime(State::in_home("view-edit", HOME_CONFIG));
+    press(&mut rt, "edit-fs");
+    assert!(rt.find("editor-command").is_some() && rt.find("editor-pair-key-0").is_some(), "stdio fields and env rows");
+    press(&mut rt, "editor-json");
+    assert!(rt.find("editor-json-text").is_some() && rt.find("editor-command").is_none());
+    rt.state.editor.as_mut().unwrap().json = rune::TextEdit::new(r#"{ "args": [] }"#);
+    rt.frame(1.0 / 60.0);
+    press(&mut rt, "editor-save");
+    assert!(rt.find("editor-error").is_some(), "invalid entry: not saved");
+    assert_eq!(user_config(&rt)["fs"], json!({ "command": "fs-mcp", "env": { "K": "v" } }));
+    rt.state.editor.as_mut().unwrap().json = rune::TextEdit::new(r#"{ "command": "fs2" }"#);
+    press(&mut rt, "editor-form");
+    assert!(rt.find("editor-command").is_some() && rt.find("editor-pair-key-0").is_none());
+    press(&mut rt, "editor-pair-add");
+    assert!(rt.find("editor-pair-key-0").is_some());
+    press(&mut rt, "editor-pair-remove-0");
+    press(&mut rt, "editor-cancel");
+    assert!(rt.find("editor").is_none() && rt.find("server-fs").is_some());
+    assert_eq!(user_config(&rt)["fs"]["command"], "fs-mcp", "cancel writes nothing");
+}
+
+#[test]
+fn delete_asks_first_and_says_the_login_stays() {
+    let mut rt = runtime(State::in_home("view-delete", HOME_CONFIG));
+    press(&mut rt, "delete-linear");
+    assert!(rt.find("confirm-delete-linear").is_some());
+    assert!(rt.a11y_json().contains("OAuth login is not"));
+    press(&mut rt, "delete-cancel");
+    assert!(rt.find("confirm-delete-linear").is_none() && rt.find("server-linear").is_some());
+    press(&mut rt, "delete-linear");
+    press(&mut rt, "delete-confirm");
+    assert!(rt.find("server-linear").is_none());
+    assert!(!user_config(&rt).contains_key("linear") && user_config(&rt).contains_key("execEnabled"));
+}
+
+#[test]
+fn edit_form_masks_env_values_until_secrets_show() {
+    let mut s = State::with_fixtures();
+    s.open_edit("github");
+    let mut rt = runtime(s);
+    assert!(rt.find("editor-pair-value-0").is_some());
+    assert!(!rt.a11y_json().contains("ghp_secretsecret"), "masked");
+    press(&mut rt, "editor-reveal");
+    assert!(rt.state.reveal && rt.a11y_json().contains("ghp_secretsecret"), "shown");
+    press(&mut rt, "editor-pair-add");
+    press(&mut rt, "editor-reveal");
+    assert!(rt.state.editor.as_ref().unwrap().env.iter().all(|p| p.value.is_secure()), "masked again, new rows too");
+}

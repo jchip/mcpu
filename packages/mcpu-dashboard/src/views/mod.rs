@@ -2,6 +2,7 @@
 
 mod activity;
 mod configs;
+mod editor;
 mod fence;
 mod nav;
 mod servers;
@@ -9,7 +10,7 @@ mod settings;
 mod tools;
 
 use rune::{Cx, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, Callout, ControlSize, Kit, TextArea, TextAreaMetrics, TextInput};
 
 use crate::state::{State, TABS, Tab};
 
@@ -107,6 +108,13 @@ pub(crate) fn search_box(k: &Kit, key: &str, placeholder: &str, edit: &TextEdit,
         input = input.clear_button().clear_button_label("Clear search").on_action(move |s: &mut State, _: &mut Tx| *field(s) = TextEdit::default());
     }
     input.build(k).key(key.to_owned())
+}
+
+/// A monospace, multi-line box for JSON.
+pub(crate) fn json_area(k: &Kit, edit: &TextEdit, label: &str, rows: usize, lens: impl for<'a> Fn(&'a mut State) -> Option<&'a mut TextEdit> + 'static) -> El {
+    let mut mono_kit = k.clone();
+    mono_kit.metrics.text_area = Some(TextAreaMetrics { style: k.ty.mono, ..TextAreaMetrics::kit(k) });
+    TextArea::new(edit).label(label.to_owned()).rows(rows).width(None).return_inserts_newline(true).on_edit_opt(lens).build(&mono_kit)
 }
 
 /// A small toggle button for filters and enum choices.

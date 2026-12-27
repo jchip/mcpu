@@ -13,6 +13,8 @@ use rune::{TextEdit, Waker};
 use crate::activity::{self, ActivityEvent, ActivityLog, Cursor};
 use crate::cli::{self, Cli, Fail, Limit, Runner, Tool};
 use crate::config::{self, Loaded, ServerConfig};
+use crate::config_write::WriteError;
+use crate::editor::{Deleting, Editor};
 use crate::form::Form;
 use crate::format::{now_ms, parse_iso};
 use crate::oauth::store::{Meta, Store, entry_key, normalize_url};
@@ -140,6 +142,10 @@ pub struct State {
     pub reveal: bool,
     pub server_search: TextEdit,
     pub server_filter: Option<ServerFilter>,
+    /// The server being added or edited; it replaces the Servers list while open.
+    pub editor: Option<Editor>,
+    /// A delete waiting for its confirm.
+    pub deleting: Option<Deleting>,
 
     pub paths: Paths,
     pub settings: Settings,
@@ -215,6 +221,8 @@ impl State {
             reveal: false,
             server_search: TextEdit::default(),
             server_filter: None,
+            editor: None,
+            deleting: None,
             store: Store::new(&paths.config_home),
             paths,
             settings,
@@ -399,6 +407,8 @@ impl State {
     /// Makes `entry` active and loads its servers.
     fn set_active(&mut self, entry: ConfigEntry) {
         self.active = Some(entry);
+        self.editor = None;
+        self.deleting = None;
         self.drop_tool_server();
         self.reload();
     }
@@ -554,6 +564,92 @@ impl State {
         {
             self.notice = Some(format!("Could not save settings: {e}"));
         }
+    }
+
+    // --- Editing servers ---
+
+    /// Files a new server can go to: the user config first, then the active target's other files.
+    pub fn add_files(&self) -> Vec<PathBuf> {
+        let user = crate::targets::normalize(&self.paths.user_config());
+        let mut files = vec![user.clone()];
+        let others = self.active.as_ref().map_or(&[][..], |a| &a.sources[..]);
+        files.extend(others.iter().filter(|f| **f != user).cloned());
+        files
+    }
+
+    /// Shows or masks secret values, in the list and the editor.
+    pub fn toggle_reveal(&mut self) {
+        self.reveal = !self.reveal;
+        if let Some(e) = &mut self.editor {
+            e.mask(!self.reveal);
+        }
+    }
+
+    fn open_editor(&mut self, ed: Result<Editor, String>) {
+        self.deleting = None;
+        match ed {
+            Ok(mut ed) => {
+                ed.mask(!self.reveal);
+                self.editor = Some(ed);
+            }
+            Err(e) => self.notice = Some(e),
+        }
+    }
+
+    pub fn open_add(&mut self) {
+        self.open_editor(Editor::add(self.add_files()));
+    }
+
+    pub fn open_edit(&mut self, name: &str) {
+        let Some(source) = self.loaded.server(name).map(|s| s.source.clone()) else { return };
+        self.open_editor(Editor::edit(name, source));
+    }
+
+    /// Checks and writes the open editor's entry, then reloads the config.
+    pub fn save_editor(&mut self) {
+        let Some(ed) = &mut self.editor else { return };
+        match ed.save() {
+            Ok(_) => {
+                self.editor = None;
+                self.config_written();
+            }
+            Err(WriteError::Changed) => {
+                ed.error = Some(format!("{} changed on disk since you opened it. The servers were reloaded. Save again to write your version.", self.paths.tilde(ed.path())));
+                ed.reread();
+                self.reload_config();
+            }
+            Err(WriteError::Invalid(e) | WriteError::Io(e)) => ed.error = Some(e),
+        }
+    }
+
+    pub fn ask_delete(&mut self, name: &str) {
+        let Some(source) = self.loaded.server(name).map(|s| s.source.clone()) else { return };
+        match Deleting::new(name, &source) {
+            Ok(d) => self.deleting = Some(d),
+            Err(e) => self.notice = Some(e),
+        }
+    }
+
+    pub fn confirm_delete(&mut self) {
+        let Some(d) = &mut self.deleting else { return };
+        match d.run() {
+            Ok(()) => {
+                self.deleting = None;
+                self.config_written();
+            }
+            Err(WriteError::Changed) => {
+                d.error = Some(format!("{} changed on disk. The servers were reloaded. Delete again to confirm.", self.paths.tilde(d.path())));
+                d.reread();
+                self.reload_config();
+            }
+            Err(WriteError::Invalid(e) | WriteError::Io(e)) => d.error = Some(e),
+        }
+    }
+
+    /// After the dashboard wrote a config file: show it and tell daemons.
+    fn config_written(&mut self) {
+        self.reload_config();
+        self.notify_daemons();
     }
 
     // --- OAuth ---
@@ -1175,6 +1271,66 @@ mod tests {
         write(&user, r#"{ "notion": { "url": "https://mcp.notion.com/mcp" } }"#, 4);
         assert!(s.refresh_config_if_changed());
         assert_eq!((s.tool_server.as_deref(), s.tools.is_none()), (None, true), "server gone");
+    }
+
+    // --- Editing servers ---
+
+    #[test]
+    fn saving_an_added_server_writes_the_user_config_and_reloads() {
+        let (mut s, _) = edited_home("edit-add");
+        let user = s.paths.user_config();
+        assert_eq!(s.add_files(), [crate::targets::normalize(&user)], "the user config, even with no project");
+        s.open_add();
+        let e = s.editor.as_mut().unwrap();
+        e.name = TextEdit::new("figma");
+        e.url = TextEdit::new("https://mcp.figma.com/mcp");
+        s.save_editor();
+        assert!(s.editor.is_none(), "closed after saving");
+        assert!(s.loaded.server("figma").is_some(), "reloaded");
+        assert_eq!(s.probe("https://mcp.figma.com/mcp"), Some(&Some(Probe::Login { metadata: None })), "and probed");
+        assert!(crate::config_write::backup_path(&user).exists());
+        assert!(!s.refresh_config_if_changed(), "the poll does not reload it again");
+    }
+
+    #[test]
+    fn a_config_changed_on_disk_is_not_overwritten() {
+        let (mut s, _) = edited_home("edit-conflict");
+        s.open_edit("linear");
+        s.editor.as_mut().unwrap().url = TextEdit::new("https://mine.example/mcp");
+        let user = s.paths.user_config();
+        write(&user, &servers("https://theirs.example/mcp"), 2);
+        s.save_editor();
+        let e = s.editor.as_ref().expect("still open");
+        assert!(e.error.as_deref().is_some_and(|m| m.contains("changed on disk")), "{:?}", e.error);
+        assert_eq!(linear_url(&s).as_deref(), Some("https://theirs.example/mcp"), "reloaded");
+        assert!(std::fs::read_to_string(&user).unwrap().contains("theirs"), "not written");
+        s.save_editor();
+        assert!(s.editor.is_none(), "saving again writes");
+        assert_eq!(linear_url(&s).as_deref(), Some("https://mine.example/mcp"));
+    }
+
+    #[test]
+    fn deleting_asks_first_and_keeps_the_login() {
+        let (mut s, _) = refreshing("edit-delete", Settings::default(), false);
+        let meta = std::fs::read_to_string(s.store.meta_path()).unwrap();
+        s.ask_delete("linear");
+        assert!(s.loaded.server("linear").is_some(), "nothing happens before the confirm");
+        s.confirm_delete();
+        assert!(s.deleting.is_none());
+        assert!(s.loaded.server("linear").is_none() && s.loaded.server("notion").is_some());
+        assert_eq!(std::fs::read_to_string(s.store.meta_path()).unwrap(), meta, "the OAuth store is untouched");
+    }
+
+    #[test]
+    fn project_targets_offer_their_files_after_the_user_config() {
+        let mut s = State::with_fixtures();
+        s.select_config(3);
+        let files: Vec<String> = s.add_files().iter().map(|f| s.paths.tilde(f)).collect();
+        assert_eq!(files, ["~/.config/mcpu/config.json", "~/dev/web/.config/mcpu/config.local.json", "~/dev/web/.config/mcpu/config.json"]);
+        s.open_edit("linear");
+        assert!(s.editor.is_some());
+        s.select_config(0);
+        assert!(s.editor.is_none(), "switching configs closes the editor");
     }
 
     // --- Automatic refresh, on a fake clock ---

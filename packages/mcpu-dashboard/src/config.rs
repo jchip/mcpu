@@ -10,6 +10,11 @@ use serde_json::{Map, Value};
 const GLOBAL_KEYS: [&str; 7] =
     ["autoSaveResponse", "execEnabled", "collapseOptionals", "autoDetectContext", "contextKeywords", "workspaceDir", "autoDetectWorkspaceDir"];
 
+/// Whether a top-level config key is a setting rather than a server.
+pub fn is_global_key(key: &str) -> bool {
+    GLOBAL_KEYS.contains(&key)
+}
+
 /// Headers that already carry credentials. Servers with one get no OAuth, as in the CLI.
 const CREDENTIAL_HEADERS: [&str; 7] = ["authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token", "x-access-token"];
 
@@ -127,7 +132,7 @@ pub fn parse(text: &str) -> Result<Vec<(String, Option<Transport>)>, String> {
     };
     let mut out = Vec::new();
     let mut errors = Vec::new();
-    for (name, value) in map.iter().filter(|(k, _)| !GLOBAL_KEYS.contains(&k.as_str())) {
+    for (name, value) in map.iter().filter(|(k, _)| !is_global_key(k)) {
         match server(value) {
             Some(t) => out.push((name.clone(), (value.get("enabled") != Some(&Value::Bool(false))).then_some(t))),
             None => errors.push(format!("Server \"{name}\": Invalid config - must have either 'command' (stdio) or 'url' (http/websocket)")),

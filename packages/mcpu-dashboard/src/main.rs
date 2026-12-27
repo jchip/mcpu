@@ -7,6 +7,8 @@
 mod activity;
 mod cli;
 mod config;
+mod config_write;
+mod editor;
 mod fixtures;
 mod form;
 mod format;
@@ -106,6 +108,44 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Servers);
         s.server_search = rune::TextEdit::new("figma");
         s.server_filter = Some(state::ServerFilter::Errors);
+    }),
+    ("servers-edit-add", |s| {
+        fixtures(s, Tab::Servers);
+        s.select_config(3);
+        s.open_add();
+        if let Some(e) = &mut s.editor {
+            e.name = rune::TextEdit::new("github-local");
+            e.kind = editor::Kind::Stdio;
+            e.command = rune::TextEdit::new("github-mcp-server");
+            e.args = rune::TextEdit::new("stdio\n--read-only");
+            e.add_pair();
+            e.env[0] = editor::Pair { key: rune::TextEdit::new("GITHUB_TOKEN"), value: rune::TextEdit::new("ghp_secretsecret") };
+            e.mask(true);
+        }
+    }),
+    ("servers-edit", |s| {
+        fixtures(s, Tab::Servers);
+        s.open_edit("figma");
+    }),
+    ("servers-edit-json", |s| {
+        fixtures(s, Tab::Servers);
+        s.open_edit("github");
+        if let Some(e) = &mut s.editor {
+            e.toggle_raw();
+        }
+    }),
+    ("servers-edit-error", |s| {
+        fixtures(s, Tab::Servers);
+        s.open_edit("linear");
+        if let Some(e) = &mut s.editor {
+            e.toggle_raw();
+            e.json = rune::TextEdit::new("{\n  \"url\": 42\n}");
+        }
+        s.save_editor();
+    }),
+    ("servers-delete", |s| {
+        fixtures(s, Tab::Servers);
+        s.ask_delete("atlassian");
     }),
     ("tools", |s| {
         tool_scene(s, "filesystem", 0);

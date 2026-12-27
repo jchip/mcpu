@@ -32,7 +32,7 @@ $B --list-scenes
 $B --scene tools --theme dark --snap tools.png --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `servers-login`, `configs-project`, `configs-add-error`, `settings`,
+Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `configs-project`, `configs-add-error`, `settings`,
 `servers-auto-refresh`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
@@ -71,6 +71,17 @@ The sidebar has the views on top and the config picker below. It lists mcpu conf
 - Status comes from `oauth.json`, re-read when it changes. Login is cancellable and shows the authorization URL while it waits.
 - A server not logged in gets an auth probe off the UI thread, cached per URL for the session. It GETs RFC 9728 resource metadata (path-aware, then root). Without it, it POSTs an unauthenticated `initialize` with a 5 s limit and reads only the status.
 - Probe results: metadata or a 401 shows **Log in**; a 2xx shows **No login needed**; a network error shows **Unreachable** with **Retry** and still offers **Log in**. Other statuses offer **Log in**. Probes never send stored tokens or configured headers.
+
+### Editing servers
+
+- **Add server** opens a form: name, transport (stdio, http or websocket), and that transport's fields. Env and headers are rows to add and remove. Http servers can set a fixed OAuth client.
+- **Edit** opens the same form on an entry, rename included. **JSON** edits the entry as the file holds it. Fields the form does not show are kept.
+- A new server goes to the user config (`$XDG_CONFIG_HOME/mcpu/config.json`) unless another file of the active config is picked. An edit or delete writes the file the entry came from.
+- **Delete** asks first. It does not touch the server's OAuth login.
+- Each save checks the entry the way loading does, and writes nothing when it fails.
+- Writes keep every other key, settings included, in order. The file is written as 2-space JSON, so its own formatting is not kept.
+- The old file is copied to `<file>.bak`, then a temp file is renamed over it. The file keeps its mode; a new file is 0600.
+- A file changed on disk since the editor opened is not written. The servers reload, and saving again writes.
 
 ### Tool browser
 

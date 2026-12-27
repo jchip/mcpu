@@ -252,6 +252,19 @@ impl State {
         State::with_runner(Box::new(FakeCli))
     }
 
+    /// A home of its own with the fixture fakes and `config` as the user config, for tests
+    /// that write config files.
+    #[cfg(test)]
+    pub fn in_home(name: &str, config: &str) -> State {
+        let home = crate::targets::tests::temp_dir(name);
+        let paths = Paths::for_home(home);
+        put(&paths.user_config(), config);
+        let services = Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth), prober: Box::new(FakeProber), open: Box::new(|_| Ok(())) };
+        let mut s = State::new(services, paths, Settings::default(), None);
+        s.run_inline();
+        s
+    }
+
     /// The fixture home with another process runner.
     pub fn with_runner(runner: Box<dyn Runner>) -> State {
         let paths = config_tree();
