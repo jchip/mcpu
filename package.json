@@ -7,7 +7,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "bootstrap": "fynpo",
-    "build": "fynpo run build"
+    "build": "fynpo run build",
+    "publish-site": "node site/publish.mjs"
   },
   "author": "",
   "files": [
