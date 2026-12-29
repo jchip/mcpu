@@ -583,16 +583,21 @@ impl Auth for OAuth {
         ];
         let resp = post_form(&self.http, &d.meta.token_endpoint, &client, &d.meta.token_auth_methods, fields)?;
         let meta = Meta { issuer: Some(d.issuer), redirect_uri: Some(redirect), scope, ..Meta::default() };
-        self.save(req, &client, meta, tokens_from(&resp)?)
+        let tokens = tokens_from(&resp)?;
+        // An older refresh still in flight must not overwrite this login.
+        let _lock = self.store.lock_refresh(&req.key())?;
+        self.save(req, &client, meta, tokens)
     }
 
     fn refresh(&self, req: &LoginReq) -> Result<(), String> {
+        let _lock = self.store.lock_refresh(&req.key())?;
         let (meta, secret) = self.store.entry(&req.key())?;
         self.refresh_entry(req, meta, secret)
     }
 
     /// Reads the entry fresh: the CLI may have refreshed and rotated the refresh token.
     fn refresh_if_due(&self, req: &LoginReq, due_by_ms: u64) -> Result<(), String> {
+        let _lock = self.store.lock_refresh(&req.key())?;
         let (meta, secret) = self.store.entry(&req.key())?;
         let expires = meta.as_ref().filter(|m| m.logged_in).and_then(|m| m.tokens_expire_at.as_deref()).and_then(parse_iso);
         match expires {
@@ -613,6 +618,8 @@ impl Auth for OAuth {
             entries.push((key, other, Some(meta)));
         }
         for (key, req, meta) in entries {
+            // A refresh in flight must not restore the login after it is cleared.
+            let _lock = self.store.lock_refresh(&key)?;
             self.revoke(&req, &key, meta.as_ref());
             self.store.clear(&key)?;
         }

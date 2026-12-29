@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, mkdir, writeFile, readFile, chmod, readdir } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  clearOAuthTokens, getOAuthLockPath, getOAuthMetadataPath, getOAuthSecretsPath, listOAuthMetadata, loadOAuthData,
+  clearOAuthTokens, getOAuthLockPath, getOAuthMetadataPath, getOAuthRefreshLockPath, getOAuthSecretsPath, listOAuthMetadata, loadOAuthData,
   normalizeServerUrl, oauthEntryKey, saveOAuthData,
 } from '../src/oauth-store.ts';
 
@@ -42,6 +42,12 @@ describe('oauth-store', () => {
     expect(normalizeServerUrl('HTTPS://A.test:443')).toBe('https://a.test/');
     expect(oauthEntryKey('figma', 'https://A.test')).toBe('figma@https://a.test/');
     expect(oauthEntryKey('figma', 'not a url')).toBe('figma@not a url');
+  });
+
+  it('names the refresh lock like the dashboard does', () => {
+    // First 16 hex of SHA-256 of "demo@https://mcp.example.com/mcp"; pinned in the dashboard tests too.
+    expect(getOAuthRefreshLockPath('demo', 'https://mcp.example.com/mcp'))
+      .toBe(join(testDir, 'mcpu', 'oauth-refresh-fe2fd13e5b1990c0.lock'));
   });
 
   it('splits secrets and metadata in the shared shape, and round trips them', async () => {

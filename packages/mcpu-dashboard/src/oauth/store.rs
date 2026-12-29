@@ -5,12 +5,17 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use super::lock::Lock;
 use crate::format::{iso, now_ms};
+
+const REFRESH_STALE_MS: u64 = 120_000;
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// `new URL(u).toString()`; input that does not parse stays as given, like the CLI.
 pub fn normalize_url(u: &str) -> String {
@@ -87,6 +92,18 @@ impl Store {
     /// One lock for both files, shared with the CLI. Held only around a read-modify-write.
     pub fn lock_path(&self) -> PathBuf {
         self.dir.join("oauth.lock")
+    }
+
+    /// One login's refresh lock, shared with the CLI: named by the key's SHA-256, first 16 hex chars.
+    pub fn refresh_lock_path(&self, key: &str) -> PathBuf {
+        let id: String = Sha256::digest(key.as_bytes())[..8].iter().map(|b| format!("{b:02x}")).collect();
+        self.dir.join(format!("oauth-refresh-{id}.lock"))
+    }
+
+    /// Serializes token changes of one login across processes. May be held across network calls.
+    /// Take it before `oauth.lock`, never while holding that one.
+    pub fn lock_refresh(&self, key: &str) -> Result<Lock, String> {
+        Lock::acquire_with(&self.refresh_lock_path(key), REFRESH_STALE_MS, REFRESH_TIMEOUT)
     }
 
     /// The raw `servers` section. Reads no secrets.
@@ -286,6 +303,14 @@ mod tests {
             assert_eq!(normalize_url(input), want, "{input}");
         }
         assert_eq!(entry_key("figma", "https://MCP.figma.com"), "figma@https://mcp.figma.com/");
+    }
+
+    #[test]
+    fn refresh_lock_name_matches_the_cli() {
+        let store = Store::new(Path::new("/x"));
+        // printf 'demo@https://mcp.example.com/mcp' | shasum -a 256
+        let want = store.dir.join("oauth-refresh-fe2fd13e5b1990c0.lock");
+        assert_eq!(store.refresh_lock_path("demo@https://mcp.example.com/mcp"), want);
     }
 
     fn tokens(access: &str, refresh: Option<&str>) -> Map<String, Value> {

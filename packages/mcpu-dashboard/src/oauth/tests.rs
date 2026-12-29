@@ -38,6 +38,8 @@ struct Opts {
     hint: bool,
     /// Registration returns a client secret.
     secret: bool,
+    /// Delay before the token endpoint replies, so concurrent refreshes overlap.
+    token_delay: Duration,
 }
 
 struct Mock {
@@ -170,6 +172,9 @@ fn serve(mut stream: TcpStream, base: &str, state: &Mutex<MockState>, opts: Opts
                 "refresh_token" => form["refresh_token"].starts_with("refresh-"),
                 _ => false,
             };
+            // Let other requests in while this one waits.
+            drop(st);
+            std::thread::sleep(opts.token_delay);
             if ok {
                 reply(&mut stream, 200, &[], &json!({ "access_token": format!("access-{n}"), "token_type": "Bearer", "expires_in": 3600, "refresh_token": format!("refresh-{n}") }));
             } else {
@@ -348,6 +353,41 @@ fn auto_refresh_reads_the_store_again_and_skips_a_refresh_already_done() {
     let before = tokens();
     r.oauth.refresh_if_due(&rq, due_by).unwrap();
     assert_eq!(tokens(), before);
+    std::fs::remove_dir_all(&r.root).unwrap();
+}
+
+/// Two processes refreshing at once must not both spend the same refresh token.
+#[test]
+fn concurrent_auto_refreshes_send_one_token_request() {
+    let mock = Mock::start(Opts { token_delay: Duration::from_millis(500), ..Opts::default() });
+    let r = rig("oauth-refresh-race");
+    let rq = req(&mock, None);
+    let meta = Meta {
+        server: rq.server.clone(),
+        server_url: rq.url.clone(),
+        issuer: Some(format!("{}/auth", mock.base)),
+        client_id: Some("app".into()),
+        tokens_expire_at: Some(crate::format::iso(1_000)),
+        ..Default::default()
+    };
+    let tokens = json!({ "access_token": "old", "refresh_token": "refresh-old" }).as_object().unwrap().clone();
+    r.oauth.store.save(&rq.key(), meta, Secret { tokens, client_secret: None }).unwrap();
+
+    let due_by = crate::format::now_ms() + 300_000;
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|s| {
+        for _ in 0..2 {
+            s.spawn(|| {
+                let oauth = OAuth::new(Store::new(&r.root));
+                start.wait();
+                oauth.refresh_if_due(&rq, due_by).unwrap();
+            });
+        }
+    });
+    let sent: Vec<String> = mock.seen("/auth/token").iter().map(|s| s.form["refresh_token"].clone()).collect();
+    assert_eq!(sent, ["refresh-old"]);
+    assert_eq!(r.oauth.store.secret(&rq.key()).unwrap().unwrap().token("refresh_token"), Some("refresh-1"));
+    assert!(!r.oauth.store.refresh_lock_path(&rq.key()).exists());
     std::fs::remove_dir_all(&r.root).unwrap();
 }
 

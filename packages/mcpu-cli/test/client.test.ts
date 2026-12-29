@@ -63,6 +63,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 vi.mock('../src/oauth-store.ts', () => ({
   loadOAuthData: vi.fn().mockResolvedValue(undefined),
   saveOAuthData: vi.fn().mockResolvedValue('/fake/data.json'),
+  withOAuthRefreshLock: vi.fn((_server: string, _url: string, fn: () => Promise<unknown>) => fn()),
 }));
 
 describe('MCPClient', () => {
@@ -417,11 +418,12 @@ describe('MCPClient', () => {
 
     it('uses saved tokens without starting an interactive login', async () => {
       const { loadOAuthData } = await import('../src/oauth-store.ts');
-      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens);
+      // Once for connect, once for tokens() reading the store again.
+      vi.mocked(loadOAuthData).mockResolvedValueOnce(savedTokens).mockResolvedValueOnce(savedTokens);
 
       const connection = await client.connect('remote', config);
 
-      expect(connection.oauthFlow?.tokens()).toEqual(savedTokens.tokens);
+      expect(await connection.oauthFlow?.tokens()).toEqual(savedTokens.tokens);
       expect(() => connection.oauthFlow!.redirectToAuthorization(new URL('https://auth.example.test')))
         .toThrow('Run: mcpu auth remote');
       await client.disconnect(connection);

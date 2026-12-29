@@ -3,7 +3,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport, StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { WebSocketClientTransport } from '@modelcontextprotocol/sdk/client/websocket.js';
 import { UnauthorizedError, type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
-import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import {
+  OAuthTokensSchema, type OAuthClientInformationMixed, type OAuthClientMetadata, type OAuthTokens,
+} from '@modelcontextprotocol/sdk/shared/auth.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { jsonSchemaValidator, JsonSchemaType } from '@modelcontextprotocol/sdk/validation/index.js';
@@ -17,7 +19,7 @@ import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { loadOAuthData, saveOAuthData, type OAuthServerData } from './oauth-store.ts';
+import { loadOAuthData, saveOAuthData, withOAuthRefreshLock, type OAuthServerData } from './oauth-store.ts';
 import { recordActivity } from './daemon/activity.ts';
 import { getErrorMessage } from './utils/error.ts';
 import { trustSystemCAs } from './utils/system-ca.ts';
@@ -79,6 +81,8 @@ export interface MCPConnection {
 }
 
 const OAUTH_CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
+// Well under the refresh lock's stale time.
+const OAUTH_REFRESH_TIMEOUT_MS = 30_000;
 // The SDK caps one stdio message at 10 MB; large screenshots need more.
 const STDIO_MAX_MESSAGE_BYTES = 100 * 1024 * 1024;
 // Hosted client ID metadata document; its redirect_uris must list DEFAULT_REDIRECT_URI.
@@ -117,8 +121,13 @@ class OAuthAuthFlow implements OAuthClientProvider {
   private redirectUri: string;
   private started = false;
   private clientInfo?: OAuthClientInformationMixed;
+  private readonly configuredClient?: OAuthClientInformationMixed;
   private savedTokens?: OAuthTokens;
   private tokensExpireAt?: string;
+  // Access token the server last refused.
+  private rejectedAccessToken?: string;
+  // Access tokens from refreshes, which are already on disk when the SDK saves them.
+  private readonly refreshedAccessTokens = new Set<string>();
   private verifier?: string;
   private expectedState?: string;
   private authCodeResolve?: (code: string) => void;
@@ -184,6 +193,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
         (info as { token_endpoint_auth_method?: string }).token_endpoint_auth_method =
           oauthConfig.tokenEndpointAuthMethod;
       }
+      this.configuredClient = info;
       this.clientInfo = info;
     }
 
@@ -233,7 +243,19 @@ class OAuthAuthFlow implements OAuthClientProvider {
     return this.expectedState;
   }
 
-  clientInformation(): OAuthClientInformationMixed | undefined {
+  /** Pick up what other processes saved: refreshed tokens, a new login or a logout. */
+  private async reload(): Promise<void> {
+    const data = await loadOAuthData(this.serverName, this.serverUrl);
+    this.savedTokens = data?.tokens;
+    this.tokensExpireAt = data?.tokensExpireAt;
+    // An interactive login may be using a registration that is not saved yet.
+    if (!this.interactive && data?.clientInformation) {
+      this.clientInfo = { ...data.clientInformation, ...this.configuredClient };
+    }
+  }
+
+  async clientInformation(): Promise<OAuthClientInformationMixed | undefined> {
+    if (!this.interactive) await this.reload();
     return this.clientInfo;
   }
 
@@ -241,11 +263,56 @@ class OAuthAuthFlow implements OAuthClientProvider {
     this.clientInfo = clientInformation;
   }
 
-  tokens(): OAuthTokens | undefined {
+  async tokens(): Promise<OAuthTokens | undefined> {
+    await this.reload();
     return this.savedTokens;
   }
 
+  /** Fetch for the transport. Token refreshes go through the login's refresh lock. */
+  readonly fetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
+    if (init?.body instanceof URLSearchParams && init.body.get('grant_type') === 'refresh_token') {
+      return withOAuthRefreshLock(this.serverName, this.serverUrl, () => this.refresh(url, init));
+    }
+    const response = await fetch(url, init);
+    if (response.status === 401 || response.status === 403) {
+      const bearer = /^Bearer (.+)$/i.exec(new Headers(init?.headers).get('authorization') ?? '');
+      if (bearer) this.rejectedAccessToken = bearer[1];
+    }
+    return response;
+  };
+
+  /** Refresh and save, or answer with the tokens another process just saved. */
+  private async refresh(url: string | URL, init: RequestInit): Promise<Response> {
+    await this.reload();
+    const current = this.savedTokens;
+    if (!current) {
+      // Logged out meanwhile.
+      return Response.json({ error: 'invalid_grant' }, { status: 400 });
+    }
+    if (current.access_token !== this.rejectedAccessToken) {
+      this.refreshedAccessTokens.add(current.access_token);
+      return Response.json(current);
+    }
+
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS) });
+    if (response.ok) {
+      const parsed = OAuthTokensSchema.safeParse(await response.clone().json().catch(() => undefined));
+      if (parsed.success) {
+        // Servers may omit the refresh token when it does not rotate.
+        await this.persistTokens({ refresh_token: current.refresh_token, ...parsed.data, issuer: current.issuer });
+        this.refreshedAccessTokens.add(parsed.data.access_token);
+      }
+    }
+    return response;
+  }
+
   async saveTokens(tokens: OAuthTokens): Promise<void> {
+    // Saving a refresh again, outside the lock, could overwrite a newer one.
+    if (this.refreshedAccessTokens.has(tokens.access_token)) return;
+    await withOAuthRefreshLock(this.serverName, this.serverUrl, () => this.persistTokens(tokens));
+  }
+
+  private async persistTokens(tokens: OAuthTokens): Promise<void> {
     this.savedTokens = tokens;
     this.tokensExpireAt = tokens.expires_in !== undefined
       ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
@@ -542,6 +609,7 @@ export class MCPClient {
         // HTTP/SSE transport
         makeHttpTransport = () => new StreamableHTTPClientTransport(url, {
           authProvider: oauthFlow,
+          fetch: oauthFlow?.fetch,
           requestInit: 'headers' in config && config.headers ? {
             headers: config.headers,
           } : undefined,
@@ -698,11 +766,6 @@ export class MCPClient {
           }
         });
       }
-    }
-
-    // Persist OAuth credentials/tokens for future sessions
-    if (oauthFlow && serverUrl && oauthFlow.hasCredentials()) {
-      await saveOAuthData(serverName, oauthFlow.getPersistedData(serverUrl));
     }
 
     return {

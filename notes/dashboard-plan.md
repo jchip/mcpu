@@ -84,6 +84,17 @@ Both files share one lock, so CLI and dashboard writes can't lose each other's c
 - Retry every 25 ms for up to 5 s, then fail with an error that names the lock file.
 - Release removes the file only if its content is still ours.
 
+### Refresh lock
+
+Every CLI session and the dashboard share one login per server. Many providers rotate refresh tokens, and some revoke the whole login when a spent one is reused. So only one process may refresh a login at a time.
+
+- Path: `$XDG_CONFIG_HOME/mcpu/oauth-refresh-<id>.lock`. `<id>` is the first 16 hex characters of the SHA-256 of the entry key. Content, stale check and release work like `oauth.lock`.
+- It may be held across network calls. It is stale after 120 s, and waiters give up after 60 s.
+- Refresh: take the lock, read the entry again, and use its tokens if another process already refreshed. Otherwise refresh and save before releasing.
+- Login takes it to save. Logout takes it to revoke and clear, so a refresh in progress can't bring the login back.
+- Take it before `oauth.lock`, never while holding `oauth.lock`.
+- Running CLI sessions read the tokens from disk for each request, so they see a refresh, new login or logout by another process.
+
 ### OAuth flow (both implementations)
 
 - Discovery: protected resource metadata (RFC 9728) from the server, then authorization server metadata (RFC 8414, falling back to OpenID discovery).

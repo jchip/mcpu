@@ -2,6 +2,7 @@
  * OAuth store shared with the mcpu dashboard (see notes/dashboard-plan.md).
  * Secrets live in oauth-secrets.json, non-secret state in oauth.json; both owner-only.
  */
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +75,20 @@ export function normalizeServerUrl(url: string): string {
 /** Key of a server in both files: `<serverName>@<normalizedUrl>`. */
 export function oauthEntryKey(server: string, serverUrl: string): string {
   return `${server}@${normalizeServerUrl(serverUrl)}`;
+}
+
+/** One login's refresh lock, shared with the dashboard. */
+export function getOAuthRefreshLockPath(server: string, serverUrl: string): string {
+  const id = createHash('sha256').update(oauthEntryKey(server, serverUrl)).digest('hex').slice(0, 16);
+  return join(getMcpuConfigDir(), `oauth-refresh-${id}.lock`);
+}
+
+/**
+ * Run `fn` while no other process can refresh, replace or clear this login.
+ * May be held across network calls, unlike oauth.lock. Take it before oauth.lock, never inside.
+ */
+export function withOAuthRefreshLock<T>(server: string, serverUrl: string, fn: () => Promise<T>): Promise<T> {
+  return withFileLock(getOAuthRefreshLockPath(server, serverUrl), fn, { staleMs: 120_000, timeoutMs: 60_000 });
 }
 
 async function readJson(path: string, ownerOnly: boolean): Promise<Record<string, unknown> | undefined> {

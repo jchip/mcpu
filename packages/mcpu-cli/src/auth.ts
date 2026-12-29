@@ -1,6 +1,6 @@
 import { discoverOAuthServerInfo, selectClientAuthMethod } from '@modelcontextprotocol/sdk/client/auth.js';
 import {
-  clearOAuthTokens, listOAuthMetadata, loadOAuthData, oauthEntryKey,
+  clearOAuthTokens, listOAuthMetadata, loadOAuthData, oauthEntryKey, withOAuthRefreshLock,
   type OAuthMetadataEntry, type OAuthServerData,
 } from './oauth-store.ts';
 import { isUrlConfig, isWebSocketConfig, type MCPServerConfig } from './types.ts';
@@ -140,10 +140,13 @@ export async function logout(server: string): Promise<LogoutResult> {
   let revoked = false;
   const removedUrls: string[] = [];
   for (const serverUrl of urls) {
-    const entry = await loadOAuthData(server, serverUrl);
-    if (!entry) continue;
-    if (await revokeTokens(entry)) revoked = true;
-    if (await clearOAuthTokens(server, serverUrl)) removedUrls.push(serverUrl);
+    // Locked so a refresh in progress can't save the login back.
+    await withOAuthRefreshLock(server, serverUrl, async () => {
+      const entry = await loadOAuthData(server, serverUrl);
+      if (!entry) return;
+      if (await revokeTokens(entry)) revoked = true;
+      if (await clearOAuthTokens(server, serverUrl)) removedUrls.push(serverUrl);
+    });
   }
   return { server, removed: removedUrls.length > 0, revoked, removedUrls };
 }
