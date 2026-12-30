@@ -41,6 +41,8 @@ struct Opts {
     secret: bool,
     /// Delay before the token endpoint replies, so concurrent refreshes overlap.
     token_delay: Duration,
+    /// The revocation endpoint refuses, as Atlassian's does for public clients.
+    no_revoke: bool,
 }
 
 struct Mock {
@@ -182,6 +184,7 @@ fn serve(mut stream: TcpStream, base: &str, state: &Mutex<MockState>, opts: Opts
                 reply(&mut stream, 400, &[], &json!({ "error": "invalid_grant", "error_description": "bad code or verifier" }));
             }
         }
+        ("POST", "/auth/revoke") if opts.no_revoke => reply(&mut stream, 401, &[], &json!({ "error": "access_denied" })),
         ("POST", "/auth/revoke") => reply(&mut stream, 200, &[], &Value::Null),
         _ => reply(&mut stream, 404, &[], &json!({ "error": "not_found" })),
     }
@@ -295,13 +298,25 @@ fn login_with_dynamic_registration_saves_tokens_and_reuses_the_client() {
     assert_eq!(r.oauth.store.secret(&key).unwrap().unwrap().token("access_token"), Some("access-3"));
 
     // Logout revokes both tokens, then clears the entry and the now-useless client ID.
-    r.oauth.logout(&rq).unwrap();
+    assert!(r.oauth.logout(&rq).unwrap(), "revoked");
     let revoked: Vec<String> = mock.seen("/auth/revoke").iter().map(|s| s.form["token_type_hint"].clone()).collect();
     assert_eq!(revoked, ["refresh_token", "access_token"]);
     assert!(r.oauth.store.secret(&key).unwrap().is_none());
     let meta = r.oauth.store.list().unwrap().remove(&key).unwrap();
     assert!(!meta.logged_in && meta.client_id.is_none() && meta.tokens_expire_at.is_none());
     assert!(meta.issuer.is_some(), "issuer kept");
+    std::fs::remove_dir_all(&r.root).unwrap();
+}
+
+#[test]
+fn logout_reports_a_login_the_server_did_not_revoke() {
+    let mock = Mock::start(Opts { no_revoke: true, ..Opts::default() });
+    let r = rig("oauth-no-revoke");
+    let rq = req(&mock, None);
+    login(&r, &rq).unwrap();
+    assert!(!r.oauth.logout(&rq).unwrap());
+    assert!(r.oauth.store.secret(&rq.key()).unwrap().is_none(), "cleared anyway");
+    assert!(r.oauth.logout(&rq).unwrap(), "nothing left to revoke");
     std::fs::remove_dir_all(&r.root).unwrap();
 }
 

@@ -53,7 +53,8 @@ pub trait Auth: Send + Sync {
         self.refresh(req)
     }
     /// Revokes when the server supports it, then always clears the saved tokens.
-    fn logout(&self, req: &LoginReq) -> Result<(), String>;
+    /// False when the server did not revoke a cleared login, so it may still be valid.
+    fn logout(&self, req: &LoginReq) -> Result<bool, String>;
 }
 
 pub type Opener = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
@@ -519,8 +520,10 @@ impl OAuth {
     }
 
     /// Revokes an entry's tokens (RFC 7009) when the server supports it. Best effort.
-    fn revoke(&self, req: &LoginReq, key: &str, meta: Option<&Meta>) {
-        let Ok(Some(secret)) = self.store.secret(key) else { return };
+    /// True when the server accepted a token, or there was none to revoke.
+    fn revoke(&self, req: &LoginReq, key: &str, meta: Option<&Meta>) -> bool {
+        let Ok(Some(secret)) = self.store.secret(key) else { return true };
+        let mut revoked = secret.token("refresh_token").is_none() && secret.token("access_token").is_none();
         if let Some(client) = self.known_client(req, meta, Some(&secret))
             && let Ok(as_meta) = self.as_for(req, meta)
             && let Some(endpoint) = &as_meta.revocation_endpoint
@@ -529,10 +532,11 @@ impl OAuth {
             for hint in ["refresh_token", "access_token"] {
                 if let Some(token) = secret.token(hint) {
                     let fields = vec![("token", token.to_owned()), ("token_type_hint", hint.to_owned())];
-                    let _ = post_form(&self.http, endpoint, &client, supported, fields);
+                    revoked |= post_form(&self.http, endpoint, &client, supported, fields).is_ok_and(|r| r.ok());
                 }
             }
         }
+        revoked
     }
 
     fn as_for(&self, req: &LoginReq, meta: Option<&Meta>) -> Result<AsMeta, String> {
@@ -612,7 +616,7 @@ impl Auth for OAuth {
 
     /// Clears every entry with the server's name and the same account, whatever its URL, so a
     /// login saved before a URL change is not left behind (the store contract, as in the CLI).
-    fn logout(&self, req: &LoginReq) -> Result<(), String> {
+    fn logout(&self, req: &LoginReq) -> Result<bool, String> {
         let mut list = self.store.list()?;
         let mut entries = vec![(req.key(), req.clone(), list.remove(&req.key()))];
         for (key, meta) in list.into_iter().filter(|(_, m)| m.server == req.server && m.account == req.account) {
@@ -620,13 +624,14 @@ impl Auth for OAuth {
             let other = LoginReq { server: req.server.clone(), url: meta.server_url.clone(), account: meta.account.clone(), oauth: None };
             entries.push((key, other, Some(meta)));
         }
+        let mut revoked = true;
         for (key, req, meta) in entries {
             // A refresh in flight must not restore the login after it is cleared.
             let _lock = self.store.lock_refresh(&key)?;
-            self.revoke(&req, &key, meta.as_ref());
+            revoked &= self.revoke(&req, &key, meta.as_ref());
             self.store.clear(&key)?;
         }
-        Ok(())
+        Ok(revoked)
     }
 }
 

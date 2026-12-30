@@ -2078,8 +2078,11 @@ async function executeAuthLogout(
     return {
       success: true,
       output: [
-        `Logged out of ${name} (token ${result.revoked ? 'revoked' : 'not revoked'}). Removed credentials for:`,
+        `Logged out of ${name}${result.revoked ? ' (token revoked)' : ''}. Removed credentials for:`,
         ...result.removedUrls.map(url => `  ${url}`),
+        ...(result.revoked ? [] : [
+          "The server did not revoke this login, so it may still be valid. Remove mcpu from your account's connected apps to end it.",
+        ]),
         ...others,
       ].join('\n'),
       exitCode: 0,

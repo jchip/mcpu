@@ -121,6 +121,10 @@ const SCENES: &[Scene] = &[
         fixtures(s, Tab::Servers);
         s.notice = Some("figma login: invalid_grant: refresh token expired".to_owned());
     }),
+    ("servers-unrevoked", |s| {
+        fixtures(s, Tab::Servers);
+        s.unrevoked = Some("atlassian (ro)".to_owned());
+    }),
     ("servers-edit-add", |s| {
         fixtures(s, Tab::Servers);
         s.select_config(3);

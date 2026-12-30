@@ -39,7 +39,7 @@ $B --list-scenes
 $B --scene tools --theme dark --snap tools.png --settle
 ```
 
-Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-copied`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `configs-project`, `configs-add-error`, `settings`,
+Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-copied`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `servers-unrevoked`, `configs-project`, `configs-add-error`, `settings`,
 `servers-auto-refresh`, `servers-accounts`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
@@ -125,7 +125,7 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - Client: configured `oauth.clientId`, else the hosted `https://mcpu.pages.dev/oauth/client.json` when the server sets `client_id_metadata_document_supported` and the redirect is the default, else a saved registration for the same issuer and redirect, else RFC 7591 registration.
 - PKCE S256, `state`, `resource` (the server URL without fragment), redirect `http://127.0.0.1:47613/callback` unless configured. The loopback listener binds before the browser opens.
 - Scope: configured, else the server's advertised scopes, else none.
-- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. It clears every entry with the server's name and the same account, whatever the URL, as the CLI does. Other accounts stay logged in.
+- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. If the server did not revoke it, a warning says the login may still be valid. It clears every entry with the server's name and the same account, whatever the URL, as the CLI does. Other accounts stay logged in.
 - A login saved under a URL the config no longer uses shows on the server's card as stale, with **Log out**. So does a login of an account the config no longer uses.
 - A server has one login per account: its own, then each account its `profiles` name. The first use of an account, in that order, decides its `oauth` client.
 - **Refresh logins automatically** (Settings, `autoRefresh`, on by default) refreshes a login within 5 minutes of expiry, or once expired, while the dashboard runs. Each logged-in server card has its own switch, saved by store key in `autoRefreshServers`; it overrides the default.

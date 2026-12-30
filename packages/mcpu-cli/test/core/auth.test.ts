@@ -219,7 +219,11 @@ describe('executeCommand auth', () => {
       mocks.logout.mockResolvedValue({ server: 'gone', removed: true, revoked: false, removedUrls: ['https://gone.test/'] });
       const result = await executeCommand('auth', { server: 'gone', logout: true }, { config: configPath, cwd: testDir });
       expect(mocks.logout).toHaveBeenCalledWith('gone', undefined);
-      expect(result.output).toContain('https://gone.test/');
+      expect(result.output).toBe([
+        'Logged out of "gone". Removed credentials for:',
+        '  https://gone.test/',
+        "The server did not revoke this login, so it may still be valid. Remove mcpu from your account's connected apps to end it.",
+      ].join('\n'));
     });
 
     it('logs out of the account in use, or the one named with --account', async () => {

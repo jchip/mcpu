@@ -104,7 +104,8 @@ pub enum Msg {
     Scanned(u64, ScanResult),
     LoginUrl(String, String),
     /// A finished job: its store key, the login's name for notices, and the outcome.
-    AuthDone(String, String, AuthAction, Result<(), String>),
+    /// False is a logout the server did not revoke.
+    AuthDone(String, String, AuthAction, Result<bool, String>),
     /// A probe result by normalized server URL.
     Probed(String, Probe),
     /// Tool answers carry the tool generation they were asked under.
@@ -160,6 +161,8 @@ pub struct State {
     pub tab: Tab,
     /// The last failed action, shown until dismissed.
     pub notice: Option<String>,
+    /// The last login logged out here but not revoked by its server, shown until dismissed.
+    pub unrevoked: Option<String>,
     /// Show header and env values unmasked.
     pub reveal: bool,
     pub copied: Option<Copied>,
@@ -241,6 +244,7 @@ impl State {
             waker: None,
             tab: Tab::Servers,
             notice: None,
+            unrevoked: None,
             reveal: false,
             copied: None,
             server_search: TextEdit::default(),
@@ -377,8 +381,11 @@ impl State {
             Msg::AuthDone(key, server, action, r) => {
                 let auto = self.auth_jobs.remove(&key).and_then(|j| j.auto);
                 match (r, auto) {
-                    (Ok(()), _) => {
+                    (Ok(revoked), _) => {
                         self.refresh_retry.remove(&key);
+                        if action == AuthAction::Logout {
+                            self.unrevoked = (!revoked).then_some(server);
+                        }
                     }
                     // A failed automatic refresh shows on the server's card, not as a notice.
                     (Err(e), Some(started)) => {
@@ -891,9 +898,9 @@ impl State {
         self.auth_jobs.insert(key.clone(), AuthJob { action, cancel: cancel.clone(), url: None, auto });
         self.run(move |svc, post| {
             let r = match (action, auto) {
-                (AuthAction::Login, _) => svc.auth.login(&req, &cancel, &mut |url| post.send(Msg::LoginUrl(key.clone(), url.to_owned()))),
-                (AuthAction::Refresh, Some(now)) => svc.auth.refresh_if_due(&req, now + REFRESH_AHEAD_MS),
-                (AuthAction::Refresh, None) => svc.auth.refresh(&req),
+                (AuthAction::Login, _) => svc.auth.login(&req, &cancel, &mut |url| post.send(Msg::LoginUrl(key.clone(), url.to_owned()))).map(|()| true),
+                (AuthAction::Refresh, Some(now)) => svc.auth.refresh_if_due(&req, now + REFRESH_AHEAD_MS).map(|()| true),
+                (AuthAction::Refresh, None) => svc.auth.refresh(&req).map(|()| true),
                 (AuthAction::Logout, _) => svc.auth.logout(&req),
             };
             let who = req.account.map_or(req.server.clone(), |a| format!("{} ({a})", req.server));
@@ -1108,6 +1115,15 @@ mod tests {
     }
 
     #[test]
+    fn a_logout_the_server_did_not_revoke_warns() {
+        let (mut s, _) = edited_home("unrevoked");
+        s.start_auth("linear", None, AuthAction::Login);
+        assert_eq!(s.unrevoked, None);
+        s.start_auth("linear", None, AuthAction::Logout);
+        assert_eq!((s.unrevoked.as_deref(), s.notice.as_deref()), (Some("linear"), None));
+    }
+
+    #[test]
     fn tools_list_and_run_through_the_cli() {
         let mut s = State::with_fixtures();
         s.refresh_tools("filesystem".into());
@@ -1254,8 +1270,8 @@ mod tests {
         fn refresh(&self, _: &LoginReq) -> Result<(), String> {
             Ok(())
         }
-        fn logout(&self, _: &LoginReq) -> Result<(), String> {
-            Ok(())
+        fn logout(&self, _: &LoginReq) -> Result<bool, String> {
+            Ok(false)
         }
     }
 

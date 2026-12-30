@@ -240,7 +240,7 @@ impl Auth for FakeAuth {
     fn refresh(&self, _: &LoginReq) -> Result<(), String> {
         Ok(())
     }
-    fn logout(&self, _: &LoginReq) -> Result<(), String> {
+    fn logout(&self, _: &LoginReq) -> Result<bool, String> {
         Err("fixture logout failed".into())
     }
 }

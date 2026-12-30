@@ -53,6 +53,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(notice) = &s.notice {
         main = main.child(error_callout(s, &k, "Action failed", notice).on_close(|s: &mut State| s.notice = None).build(&k).key("notice"));
     }
+    if let Some(login) = &s.unrevoked {
+        main = main.child(
+            Callout::warning()
+                .title(format!("Logged out of {login}, but not revoked"))
+                .description("The server did not revoke this login, so it may still be valid. Remove mcpu from your account's connected apps to end it.")
+                .on_close(|s: &mut State| s.unrevoked = None)
+                .build(&k)
+                .key("unrevoked"),
+        );
+    }
     let main = main.child(body);
     row().key("root").w_full().h_full().fill(k.c.page).child(nav::sidebar(s, &k, cx.titlebar_inset())).child(main)
 }
