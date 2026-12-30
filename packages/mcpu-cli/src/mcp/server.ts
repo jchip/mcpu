@@ -28,6 +28,7 @@ export type TransportType = "stdio" | "http";
 
 export interface McpuMcpServerOptions {
   config?: string;
+  profile?: string;
   verbose?: boolean;
   autoDisconnect?: boolean;
   idleTimeoutMs?: number;
@@ -265,6 +266,7 @@ Commands: argv=[cmd, ...args], params={}
             },
             config: {
               configFile: this.options.config,
+              profile: this.options.profile,
               serversConfigured: this.configs.size,
               serverNames: Array.from(this.configs.keys()),
               autoDisconnect: this.options.autoDisconnect,
@@ -356,6 +358,7 @@ Commands: argv=[cmd, ...args], params={}
     // Load configurations
     const discovery = new ConfigDiscovery({
       configFile: this.options.config,
+      profile: this.options.profile,
       verbose: this.options.verbose,
     });
     this.configs = await discovery.loadConfigs();

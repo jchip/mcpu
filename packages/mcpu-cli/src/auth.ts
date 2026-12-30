@@ -10,12 +10,15 @@ import { trustSystemCAs } from './utils/system-ca.ts';
 export interface AuthStatus {
   server: string;
   url: string;
+  account?: string;
   loggedIn: boolean;
   scope?: string;
   expiresAt?: string;
   updatedAt?: string;
   // Logged in under a URL the config no longer uses.
   stale?: boolean;
+  // Logged in under an account the config, with the selected profile, does not use here.
+  otherAccount?: boolean;
 }
 
 export interface LogoutResult {
@@ -23,11 +26,15 @@ export interface LogoutResult {
   removed: boolean;
   revoked: boolean;
   removedUrls: string[];
+  account?: string;
+  // Accounts of this server that are still logged in.
+  otherAccounts?: string[];
 }
 
 /** Status from an oauth.json entry; reads no secrets. */
-export function toAuthStatus(server: string, url: string, entry?: OAuthMetadataEntry): AuthStatus {
+export function toAuthStatus(server: string, url: string, entry?: OAuthMetadataEntry, account = entry?.account): AuthStatus {
   const status: AuthStatus = { server, url, loggedIn: Boolean(entry?.loggedIn) };
+  if (account) status.account = account;
   if (!entry) {
     return status;
   }
@@ -39,7 +46,7 @@ export function toAuthStatus(server: string, url: string, entry?: OAuthMetadataE
 
 /**
  * Auth status for every HTTP server in configs, or just `only` when given.
- * Each server's row is followed by any logged-in entries under other URLs, marked stale.
+ * Each server's row is followed by its other logged-in entries: other accounts, or marked stale under another URL.
  */
 export async function getAuthStatus(
   configs: Map<string, MCPServerConfig>,
@@ -50,11 +57,13 @@ export async function getAuthStatus(
   for (const [name, config] of configs) {
     if (only !== undefined && name !== only) continue;
     if (!isUrlConfig(config) || isWebSocketConfig(config)) continue;
-    const key = oauthEntryKey(name, config.url);
-    result.push(toAuthStatus(name, config.url, saved[key]));
+    const { account } = config;
+    const key = oauthEntryKey(name, config.url, account);
+    result.push(toAuthStatus(name, config.url, saved[key], account));
     for (const [otherKey, entry] of Object.entries(saved)) {
       if (otherKey !== key && entry.server === name && entry.loggedIn) {
-        result.push({ ...toAuthStatus(name, entry.serverUrl, entry), stale: true });
+        const why = entry.account === account ? { stale: true } : { otherAccount: true };
+        result.push({ ...toAuthStatus(name, entry.serverUrl, entry), ...why });
       }
     }
   }
@@ -132,21 +141,26 @@ export async function revokeTokens(entry: OAuthServerData): Promise<boolean> {
 
 /**
  * Revoke tokens when possible, then always clear them from the store.
- * Clears every saved entry for the server name, whatever its URL, since the configured URL may have changed.
+ * Clears every saved entry for the server and account, whatever its URL, since the configured URL may have changed.
  */
-export async function logout(server: string): Promise<LogoutResult> {
-  const urls = Object.values(await listOAuthMetadata()).filter(e => e.server === server).map(e => e.serverUrl);
+export async function logout(server: string, account?: string): Promise<LogoutResult> {
+  const entries = Object.values(await listOAuthMetadata()).filter(e => e.server === server);
+  const urls = entries.filter(e => e.account === account).map(e => e.serverUrl);
 
   let revoked = false;
   const removedUrls: string[] = [];
   for (const serverUrl of urls) {
     // Locked so a refresh in progress can't save the login back.
-    await withOAuthRefreshLock(server, serverUrl, async () => {
-      const entry = await loadOAuthData(server, serverUrl);
+    await withOAuthRefreshLock(server, serverUrl, account, async () => {
+      const entry = await loadOAuthData(server, serverUrl, account);
       if (!entry) return;
       if (await revokeTokens(entry)) revoked = true;
-      if (await clearOAuthTokens(server, serverUrl)) removedUrls.push(serverUrl);
+      if (await clearOAuthTokens(server, serverUrl, account)) removedUrls.push(serverUrl);
     });
   }
-  return { server, removed: removedUrls.length > 0, revoked, removedUrls };
+  const result: LogoutResult = { server, removed: removedUrls.length > 0, revoked, removedUrls };
+  if (account) result.account = account;
+  const others = new Set(entries.filter(e => e.account !== account && e.loggedIn).map(e => e.account ?? 'default'));
+  if (others.size > 0) result.otherAccounts = [...others];
+  return result;
 }

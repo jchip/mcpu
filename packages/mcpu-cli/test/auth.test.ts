@@ -111,6 +111,23 @@ describe('auth status', () => {
       expect((await getAuthStatus(configs, 'remote')).map(i => i.url)).toEqual([URL_A, 'https://old.test/mcp']);
     });
 
+    it('shows the account in use first, then other accounts still logged in', async () => {
+      await saveOAuthData('remote', { serverUrl: URL_A, tokens });
+      await saveOAuthData('remote', { serverUrl: URL_A, account: 'work', tokens });
+      await saveOAuthData('remote', { serverUrl: 'https://old.test/mcp', account: 'work', tokens });
+
+      const work = new Map([['remote', { url: URL_A, account: 'work' }]]);
+      const flags = (items: Awaited<ReturnType<typeof getAuthStatus>>) =>
+        items.map(i => [i.account, i.url, i.stale, i.otherAccount]);
+      expect(flags(await getAuthStatus(work))).toEqual([
+        ['work', URL_A, undefined, undefined],
+        [undefined, URL_A, undefined, true],
+        ['work', 'https://old.test/mcp', true, undefined],
+      ]);
+      const none = new Map([['remote', { url: URL_A, account: 'new' }]]);
+      expect((await getAuthStatus(none))[0]).toEqual({ server: 'remote', url: URL_A, account: 'new', loggedIn: false });
+    });
+
     it('filters to one server', async () => {
       const items = await getAuthStatus(configs, 'other');
       expect(items).toHaveLength(1);
@@ -141,6 +158,20 @@ describe('logout', () => {
       delete process.env.XDG_CONFIG_HOME;
     }
     await rm(testDir, { recursive: true, force: true });
+  });
+
+  it('clears one account and leaves the others', async () => {
+    mocks.discoverOAuthServerInfo.mockResolvedValue({});
+    await saveOAuthData('remote', { serverUrl: URL_A, tokens });
+    await saveOAuthData('remote', { serverUrl: URL_A, account: 'work', tokens });
+    await saveOAuthData('remote', { serverUrl: 'https://old.test/mcp', account: 'work', tokens });
+
+    expect(await logout('remote', 'work')).toEqual({
+      server: 'remote', account: 'work', removed: true, revoked: false,
+      removedUrls: [URL_A, 'https://old.test/mcp'], otherAccounts: ['default'],
+    });
+    expect((await loadOAuthData('remote', URL_A, 'work'))?.tokens).toBeUndefined();
+    expect((await loadOAuthData('remote', URL_A))?.tokens).toEqual(tokens);
   });
 
   const expectLoggedOut = async () => {

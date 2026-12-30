@@ -24,7 +24,7 @@ pub struct Settings {
     /// Refresh logins before they expire; unset means on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_refresh: Option<bool>,
-    /// Per-login choices by store key (`<server>@<normalizedUrl>`); they override `auto_refresh`.
+    /// Per-login choices by store key (`<server>@<normalizedUrl>[ <account>]`); they override `auto_refresh`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub auto_refresh_servers: BTreeMap<String, bool>,
     /// Give mcpu the login shell's environment; unset means on.

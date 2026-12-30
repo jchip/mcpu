@@ -72,7 +72,33 @@ Writers update only their own entry: read the file, change one key, write it bac
 `issuer` is the authorization server the client and tokens belong to. The MCP SDK rejects tokens without it, so the CLI adds it back from metadata on load. Secrets never carry it.
 On logout, an entry whose secrets held a `clientSecret` also drops `clientId`, since the ID is useless without its secret.
 `loggedIn` is true when the secrets file holds tokens for that entry. Logout deletes the secrets entry, sets `loggedIn` false, and drops `tokensExpireAt`.
-Logging out a server clears every entry with its `server` name, whatever the URL, so a login saved before a URL change is not left behind.
+Logging out a server clears every entry with its `server` name and account (below), whatever the URL, so a login saved before a URL change is not left behind.
+
+### Accounts and profiles
+
+By default a server has one login, shared by every session, assistant and the dashboard.
+An http server entry can name another login with `account`, and offer more through `profiles`:
+
+```json
+"atlassian": {
+  "url": "https://mcp.example.com/mcp",
+  "account": "work",
+  "profiles": {
+    "codex": { "account": "ro", "oauth": { "clientId": "abc", "scope": "read" } }
+  }
+}
+```
+
+- `mcpu-mcp --profile codex` or `mcpu --profile codex ...` uses that profile's `account`. Its `oauth`, when set, replaces the server's whole `oauth`. Servers without that profile keep their own `account`.
+- A profile that no loaded server has is an error, so a typo can't fall back to a broader login.
+- Account and profile names match `^[A-Za-z0-9._@+-]{1,64}$`. `account` is required in a profile. A bad value makes the entry invalid, like any other bad field. Only http servers have these fields.
+- The account `default` means no account.
+- An account is one login with one OAuth client. Profiles with different `oauth` need different accounts, since a refresh token only works with the client that got it.
+- The entry key is `<serverName>@<normalizedUrl>` without an account, and `<serverName>@<normalizedUrl> <account>` with one. The space can't appear in a normalized http URL.
+- A metadata entry with an account also has `"account": "<account>"`. The refresh lock id comes from the full key.
+- Logout clears every entry with the same `server` and the same account, whatever the URL. Other accounts stay logged in.
+- A login is stale when its account is one the server uses but its URL is not the configured one.
+- Profiles prevent mistakes. They are not a security boundary: any process of the same OS user can read the secrets file.
 
 ### Write lock
 
@@ -86,7 +112,7 @@ Both files share one lock, so CLI and dashboard writes can't lose each other's c
 
 ### Refresh lock
 
-Every CLI session and the dashboard share one login per server. Many providers rotate refresh tokens, and some revoke the whole login when a spent one is reused. So only one process may refresh a login at a time.
+Every CLI session and the dashboard share one login per server and account. Many providers rotate refresh tokens, and some revoke the whole login when a spent one is reused. So only one process may refresh a login at a time.
 
 - Path: `$XDG_CONFIG_HOME/mcpu/oauth-refresh-<id>.lock`. `<id>` is the first 16 hex characters of the SHA-256 of the entry key. Content, stale check and release work like `oauth.lock`.
 - It may be held across network calls. It is stale after 120 s, and waiters give up after 60 s.

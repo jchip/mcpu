@@ -37,6 +37,11 @@ export class ExecutionContext {
   readonly configFile?: string;
 
   /**
+   * Profile that selects server logins
+   */
+  readonly profile?: string;
+
+  /**
    * Disable schema caching
    */
   readonly noCache: boolean;
@@ -48,6 +53,7 @@ export class ExecutionContext {
     yaml?: boolean;
     raw?: boolean;
     configFile?: string;
+    profile?: string;
     noCache?: boolean;
   } = {}) {
     this.cwd = options.cwd || process.cwd();
@@ -56,6 +62,7 @@ export class ExecutionContext {
     this.yaml = options.yaml ?? false;
     this.raw = options.raw ?? false;
     this.configFile = options.configFile;
+    this.profile = options.profile;
     this.noCache = options.noCache ?? false;
   }
 

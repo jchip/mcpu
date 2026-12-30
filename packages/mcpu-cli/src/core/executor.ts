@@ -1,13 +1,13 @@
 import { stringify as stringifyYaml } from 'yaml';
-import { ConfigDiscovery } from '../config.ts';
+import { ConfigDiscovery, normalizeAccount } from '../config.ts';
 import { MCPClient, type MCPConnection } from '../client.ts';
-import { SchemaCache } from '../cache.ts';
+import { SchemaCache, schemaCacheName } from '../cache.ts';
 import type { CommandResult } from '../types/result.ts';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { type ConnectionPool, getConnectionKey, parseConnectionKey } from '../daemon/connection-pool.ts';
 import { ExecutionContext } from './context.ts';
 import { formatToolInfo, formatToolInfoCompact, abbreviateType, LEGEND_HEADER, TYPES_LINE, collectEnums, formatEnumLegend, extractEnumOrRange, formatParamType } from '../formatters.ts';
-import { isStdioConfig, isUrlConfig, isWebSocketConfig, type CollapseOptionalsConfig } from '../types.ts';
+import { isHttpConfig, isStdioConfig, isUrlConfig, isWebSocketConfig, type CollapseOptionalsConfig } from '../types.ts';
 import { fuzzyMatch } from '../utils/fuzzy.ts';
 import { getErrorMessage } from '../utils/error.ts';
 import { resolveContextConfig, injectContext, type ContextValues } from '../utils/context-injection.ts';
@@ -226,6 +226,7 @@ export interface ExecuteOptions {
   yaml?: boolean;
   raw?: boolean;  // Output raw/complete schema without processing
   config?: string;
+  profile?: string;  // Selects the logins of the servers that list this profile
   verbose?: boolean;
   noCache?: boolean;
   stdin?: boolean;
@@ -312,6 +313,7 @@ export interface AuthCommandArgs {
   server?: string;
   list?: boolean;
   logout?: boolean;
+  account?: string;  // Account to log out of (default: the one the config uses)
 }
 
 /**
@@ -339,6 +341,7 @@ function getContext(options: ExecuteOptions): ExecutionContext {
     yaml: options.yaml,
     raw: options.raw,
     configFile: options.config,
+    profile: options.profile,
     noCache: options.noCache,
   });
 }
@@ -380,6 +383,7 @@ export async function executeServersCommand(
     const ctx = getContext(options);
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
+      profile: ctx.profile,
       verbose: ctx.verbose,
     });
 
@@ -444,7 +448,7 @@ export async function executeServersCommand(
     for (const [name, config] of configs.entries()) {
       if (!serverInfos.has(name)) {
         // Not connected - check cache
-        const cachedTools = await cache.get(name, config.cacheTTL);
+        const cachedTools = await cache.get(schemaCacheName(name, config), config.cacheTTL);
         if (cachedTools) {
           serverInfos.set(name, {
             connected: false,
@@ -590,6 +594,7 @@ export async function executeToolsCommand(
   try {
     const discovery = new ConfigDiscovery({
       configFile: options.config,
+      profile: options.profile,
       verbose: options.verbose,
     });
 
@@ -634,13 +639,13 @@ export async function executeToolsCommand(
         let fromCache = false;
 
         if (!options.noCache) {
-          const cacheResult = await cache.getWithExpiry(serverName, config.cacheTTL);
+          const cacheResult = await cache.getWithExpiry(schemaCacheName(serverName, config), config.cacheTTL);
           if (cacheResult) {
             if (cacheResult.expired) {
               // TTL expired - force sync refresh if we have a pool connection
               if (pool) {
                 await pool.refreshCacheSync(serverName);
-                tools = await cache.get(serverName, config.cacheTTL);
+                tools = await cache.get(schemaCacheName(serverName, config), config.cacheTTL);
               }
               // If no pool or refresh failed, fall through to fetch fresh
             } else {
@@ -655,7 +660,7 @@ export async function executeToolsCommand(
           tools = await client.withConnection(serverName, config, async (conn) => {
             return await client.listTools(conn);
           });
-          await cache.set(serverName, tools);
+          await cache.set(schemaCacheName(serverName, config), tools);
         }
 
         if (fromCache) {
@@ -800,6 +805,7 @@ export async function executeInfoCommand(
   try {
     const discovery = new ConfigDiscovery({
       configFile: options.config,
+      profile: options.profile,
       verbose: options.verbose,
     });
 
@@ -822,13 +828,13 @@ export async function executeInfoCommand(
     let fromCache = false;
 
     if (!options.noCache) {
-      const cacheResult = await cache.getWithExpiry(args.server, config.cacheTTL);
+      const cacheResult = await cache.getWithExpiry(schemaCacheName(args.server, config), config.cacheTTL);
       if (cacheResult) {
         if (cacheResult.expired) {
           // TTL expired - force sync refresh if we have a pool connection
           if (pool) {
             await pool.refreshCacheSync(args.server);
-            availableTools = await cache.get(args.server, config.cacheTTL);
+            availableTools = await cache.get(schemaCacheName(args.server, config), config.cacheTTL);
           }
           // If no pool or refresh failed, fall through to fetch fresh
         } else {
@@ -843,7 +849,7 @@ export async function executeInfoCommand(
       availableTools = await client.withConnection(args.server, config, async (conn) => {
         return await client.listTools(conn);
       });
-      await cache.set(args.server, availableTools);
+      await cache.set(schemaCacheName(args.server, config), availableTools);
     }
 
     const meta = fromCache
@@ -875,7 +881,7 @@ export async function executeInfoCommand(
     if (ctx.json || ctx.yaml || options.raw) {
       // If --raw is used without explicit format, default to JSON (native MCP format)
       const outputCtx = options.raw && !ctx.json && !ctx.yaml
-        ? new ExecutionContext({ cwd: ctx.cwd, verbose: ctx.verbose, json: true, yaml: false, raw: ctx.raw, configFile: ctx.configFile, noCache: ctx.noCache })
+        ? new ExecutionContext({ cwd: ctx.cwd, verbose: ctx.verbose, json: true, yaml: false, raw: ctx.raw, configFile: ctx.configFile, profile: ctx.profile, noCache: ctx.noCache })
         : ctx;
 
       const outputData = toolsForInfo.length === 1 ? toolsForInfo[0] : toolsForInfo;
@@ -1015,6 +1021,7 @@ async function executeInfoCompactCommand(
   try {
     const discovery = new ConfigDiscovery({
       configFile: options.config,
+      profile: options.profile,
       verbose: options.verbose,
     });
 
@@ -1037,13 +1044,13 @@ async function executeInfoCompactCommand(
     let fromCache = false;
 
     if (!options.noCache) {
-      const cacheResult = await cache.getWithExpiry(serverName, config.cacheTTL);
+      const cacheResult = await cache.getWithExpiry(schemaCacheName(serverName, config), config.cacheTTL);
       if (cacheResult) {
         if (cacheResult.expired) {
           // TTL expired - force sync refresh if we have a pool connection
           if (pool) {
             await pool.refreshCacheSync(serverName);
-            availableTools = await cache.get(serverName, config.cacheTTL);
+            availableTools = await cache.get(schemaCacheName(serverName, config), config.cacheTTL);
           }
           // If no pool or refresh failed, fall through to fetch fresh
         } else {
@@ -1058,7 +1065,7 @@ async function executeInfoCompactCommand(
       availableTools = await client.withConnection(serverName, config, async (conn) => {
         return await client.listTools(conn);
       });
-      await cache.set(serverName, availableTools);
+      await cache.set(schemaCacheName(serverName, config), availableTools);
     }
 
     const ctx = getContext(options);
@@ -1124,6 +1131,7 @@ export async function executeUsageCommand(
     // Load config to check server's usage preference
     const discovery = new ConfigDiscovery({
       configFile: options.config,
+      profile: options.profile,
       verbose: options.verbose,
     });
     const configs = await discovery.loadConfigs(options.cwd);
@@ -1164,7 +1172,7 @@ export async function executeUsageCommand(
 
         // Try cache first
         if (!options.noCache) {
-          tools = await cache.get(args.server, config.cacheTTL);
+          tools = await cache.get(schemaCacheName(args.server, config), config.cacheTTL);
         }
 
         // If not cached, try to get from pool or connect
@@ -1183,7 +1191,7 @@ export async function executeUsageCommand(
               return await client.listTools(conn);
             });
             // Cache for future use
-            await cache.set(args.server, tools);
+            await cache.set(schemaCacheName(args.server, config), tools);
           }
         }
 
@@ -1251,6 +1259,7 @@ export async function executeCallCommand(
     } else {
       const discovery = new ConfigDiscovery({
         configFile: options.config,
+        profile: options.profile,
         verbose: options.verbose,
       });
       configs = await discovery.loadConfigs(options.cwd);
@@ -1274,13 +1283,13 @@ export async function executeCallCommand(
     let schemaFromCache = false;
 
     if (!options.noCache) {
-      const cacheResult = await cache.getWithExpiry(serverName, config.cacheTTL);
+      const cacheResult = await cache.getWithExpiry(schemaCacheName(serverName, config), config.cacheTTL);
       if (cacheResult) {
         if (cacheResult.expired) {
           // TTL expired - force sync refresh if we have a pool connection
           if (pool) {
             await pool.refreshCacheSync(serverName);
-            tools = await cache.get(serverName, config.cacheTTL);
+            tools = await cache.get(schemaCacheName(serverName, config), config.cacheTTL);
           }
           // If no pool or refresh failed, fall through to fetch fresh
         } else {
@@ -1295,7 +1304,7 @@ export async function executeCallCommand(
       tools = await client.withConnection(serverName, config, async (conn) => {
         return await client.listTools(conn);
       });
-      await cache.set(serverName, tools);
+      await cache.set(schemaCacheName(serverName, config), tools);
     }
 
     const meta = schemaFromCache
@@ -1562,6 +1571,7 @@ async function executeConnectCommand(
     const ctx = getContext(options);
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
+      profile: ctx.profile,
       verbose: ctx.verbose,
     });
 
@@ -1683,6 +1693,7 @@ async function executeReconnectCommand(
     const ctx = getContext(options);
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
+      profile: ctx.profile,
       verbose: ctx.verbose,
     });
 
@@ -1899,17 +1910,25 @@ async function executeAuthCommand(
   if (!server) {
     return {
       success: false,
-      error: 'Missing server name. Usage: mcpu auth <server> | --list | --logout <server>',
+      error: 'Missing server name. Usage: mcpu auth <server> | --list | --logout <server> [--account <name>]',
       exitCode: 1,
     };
   }
   if (args.logout) {
-    return executeAuthLogout(server);
+    return executeAuthLogout(server, args.account, ctx);
+  }
+  if (args.account !== undefined) {
+    return {
+      success: false,
+      error: '--account only works with --logout. To log in to another account, use the profile that has it: mcpu --profile <name> auth <server>',
+      exitCode: 1,
+    };
   }
 
   try {
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
+      profile: ctx.profile,
       verbose: ctx.verbose,
     });
     await discovery.loadConfigs(ctx.cwd);
@@ -1939,7 +1958,7 @@ async function executeAuthCommand(
 
     await client.disconnect(connection);
 
-    const saved = await loadOAuthData(server, config.url);
+    const saved = await loadOAuthData(server, config.url, config.account);
     if (!saved || !saved.tokens) {
       if (oauthTriggered) {
         return {
@@ -1956,7 +1975,7 @@ async function executeAuthCommand(
     }
 
     const lines: string[] = [];
-    lines.push(`Authentication successful for "${server}"`);
+    lines.push(`Authentication successful for "${server}"${config.account ? ` (account ${config.account})` : ''}`);
     lines.push(`Saved OAuth credentials to: ${getOAuthSecretsPath()}`);
     lines.push(`Token updated at: ${saved.updatedAt}`);
     if (saved.scope) {
@@ -1990,10 +2009,14 @@ function formatAuthTable(items: AuthStatus[]): string {
   if (items.length === 0) {
     return 'No HTTP MCP servers configured.';
   }
-  const header = ['SERVER', 'STATUS', 'EXPIRES', 'SCOPE', 'URL'];
+  const showAccount = items.some(item => item.account);
+  const header = ['SERVER', ...(showAccount ? ['ACCOUNT'] : []), 'STATUS', 'EXPIRES', 'SCOPE', 'URL'];
   const rows = items.map(item => [
     item.server,
-    (item.loggedIn ? 'logged in' : '-') + (item.stale ? ' (stale: URL not in config)' : ''),
+    ...(showAccount ? [item.account ?? 'default'] : []),
+    (item.loggedIn ? 'logged in' : '-')
+      + (item.stale ? ' (stale: URL not in config)' : '')
+      + (item.otherAccount ? ' (other account)' : ''),
     item.expiresAt ?? '-',
     item.scope ? shortScope(item.scope) : '-',
     item.url,
@@ -2008,6 +2031,7 @@ async function executeAuthList(ctx: ExecutionContext): Promise<CommandResult> {
   try {
     const discovery = new ConfigDiscovery({
       configFile: ctx.configFile,
+      profile: ctx.profile,
       verbose: ctx.verbose,
     });
     const configs = await discovery.loadConfigs(ctx.cwd);
@@ -2026,21 +2050,37 @@ async function executeAuthList(ctx: ExecutionContext): Promise<CommandResult> {
   }
 }
 
-async function executeAuthLogout(server: string): Promise<CommandResult> {
+async function executeAuthLogout(
+  server: string, account: string | undefined, ctx: ExecutionContext
+): Promise<CommandResult> {
   try {
-    const result = await logout(server);
+    if (account === undefined) {
+      const discovery = new ConfigDiscovery({
+        configFile: ctx.configFile,
+        profile: ctx.profile,
+        verbose: ctx.verbose,
+      });
+      const config = (await discovery.loadConfigs(ctx.cwd)).get(server);
+      account = config && isHttpConfig(config) ? config.account : undefined;
+    }
+    const result = await logout(server, normalizeAccount(account));
+    const name = `"${server}"${result.account ? ` (account ${result.account})` : ''}`;
+    const others = result.otherAccounts
+      ? [`Still logged in to other accounts: ${result.otherAccounts.join(', ')}. Log out with --account <name>.`]
+      : [];
     if (!result.removed) {
       return {
         success: true,
-        output: `No saved OAuth credentials for "${server}".`,
+        output: [`No saved OAuth credentials for ${name}.`, ...others].join('\n'),
         exitCode: 0,
       };
     }
     return {
       success: true,
       output: [
-        `Logged out of "${server}" (token ${result.revoked ? 'revoked' : 'not revoked'}). Removed credentials for:`,
+        `Logged out of ${name} (token ${result.revoked ? 'revoked' : 'not revoked'}). Removed credentials for:`,
         ...result.removedUrls.map(url => `  ${url}`),
+        ...others,
       ].join('\n'),
       exitCode: 0,
     };

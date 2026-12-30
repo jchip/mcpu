@@ -27,12 +27,22 @@ pub fn entry_key(server: &str, url: &str) -> String {
     format!("{server}@{}", normalize_url(url))
 }
 
+/// [`entry_key`] of a named account: `<serverName>@<normalizedUrl> <account>`.
+/// `None` is the default account, whose key has no suffix.
+pub fn account_key(server: &str, url: &str, account: Option<&str>) -> String {
+    let key = entry_key(server, url);
+    account.map_or_else(|| key.clone(), |a| format!("{key} {a}"))
+}
+
 /// One `oauth.json` entry. Field order matches the CLI's writes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meta {
     pub server: String,
     pub server_url: String,
+    /// The named account; absent for the default one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -178,7 +188,7 @@ impl Store {
         Ok(secret)
     }
 
-    /// Moves every login of server `old` to `new`, one per saved URL, in both files.
+    /// Moves every login of server `old` to `new`, one per saved URL and account, in both files.
     /// A key `new` already has is left alone. Returns the `(old, new)` keys moved.
     pub fn rename(&self, old: &str, new: &str) -> Result<Vec<(String, String)>, String> {
         let _lock = Lock::acquire(&self.lock_path())?;
@@ -311,6 +321,12 @@ mod tests {
         // printf 'demo@https://mcp.example.com/mcp' | shasum -a 256
         let want = store.dir.join("oauth-refresh-fe2fd13e5b1990c0.lock");
         assert_eq!(store.refresh_lock_path("demo@https://mcp.example.com/mcp"), want);
+
+        let key = account_key("demo", "https://MCP.example.com/mcp", Some("work"));
+        assert_eq!(key, "demo@https://mcp.example.com/mcp work");
+        assert_eq!(account_key("demo", "https://mcp.example.com/mcp", None), "demo@https://mcp.example.com/mcp");
+        // printf 'demo@https://mcp.example.com/mcp work' | shasum -a 256
+        assert_eq!(store.refresh_lock_path(&key), store.dir.join("oauth-refresh-b3e4c22f8071f544.lock"));
     }
 
     fn tokens(access: &str, refresh: Option<&str>) -> Map<String, Value> {
@@ -543,10 +559,11 @@ mod tests {
     fn rename_moves_every_login_of_a_server_and_keeps_others() {
         let root = temp_dir("store-rename");
         let store = Store::new(&root);
-        let save = |server: &str, url: &str, at: &str| {
-            let meta = Meta { server: server.into(), server_url: url.into(), ..Default::default() };
-            store.save(&entry_key(server, url), meta, Secret { tokens: tokens(at, None), client_secret: None }).unwrap();
+        let save_as = |server: &str, url: &str, account: Option<&str>, at: &str| {
+            let meta = Meta { server: server.into(), server_url: url.into(), account: account.map(str::to_owned), ..Default::default() };
+            store.save(&account_key(server, url, account), meta, Secret { tokens: tokens(at, None), client_secret: None }).unwrap();
         };
+        let save = |server: &str, url: &str, at: &str| save_as(server, url, None, at);
         save("lin", "https://a.example/mcp", "a");
         save("lin", "https://b.example/mcp", "b");
         save("linear", "https://c.example/mcp", "c");
@@ -562,6 +579,21 @@ mod tests {
         assert_eq!(store.secret(&entry_key("new", "https://b.example/mcp")).unwrap().unwrap().token("access_token"), Some("taken"));
         assert!(list.contains_key(&entry_key("linear", "https://c.example/mcp")), "a name that only starts with the old one is not moved");
         assert!(store.rename("none", "x").unwrap().is_empty());
+
+        // Each account's login moves too.
+        save_as("new", "https://a.example/mcp", Some("work"), "w");
+        let moved = store.rename("new", "last").unwrap();
+        assert_eq!(moved.len(), 3);
+        let work = "last@https://a.example/mcp work";
+        let list = store.list().unwrap();
+        assert_eq!((list[work].server.as_str(), list[work].account.as_deref()), ("last", Some("work")));
+        assert_eq!(store.secret(work).unwrap().unwrap().token("access_token"), Some("w"));
+
+        // Logout keeps the account in the entry; the default account has no field.
+        store.clear(work).unwrap();
+        let file: Value = serde_json::from_str(&std::fs::read_to_string(store.meta_path()).unwrap()).unwrap();
+        assert_eq!((&file["servers"][work]["account"], &file["servers"][work]["loggedIn"]), (&json!("work"), &json!(false)));
+        assert!(file["servers"]["last@https://a.example/mcp"].get("account").is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

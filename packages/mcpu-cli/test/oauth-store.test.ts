@@ -48,6 +48,24 @@ describe('oauth-store', () => {
     // First 16 hex of SHA-256 of "demo@https://mcp.example.com/mcp"; pinned in the dashboard tests too.
     expect(getOAuthRefreshLockPath('demo', 'https://mcp.example.com/mcp'))
       .toBe(join(testDir, 'mcpu', 'oauth-refresh-fe2fd13e5b1990c0.lock'));
+    // "demo@https://mcp.example.com/mcp work"
+    expect(getOAuthRefreshLockPath('demo', 'https://mcp.example.com/mcp', 'work'))
+      .toBe(join(testDir, 'mcpu', 'oauth-refresh-b3e4c22f8071f544.lock'));
+  });
+
+  it('keeps one login per account', async () => {
+    await saveOAuthData('figma', { serverUrl: URL_A, tokens });
+    await saveOAuthData('figma', { serverUrl: URL_A, account: 'work', tokens: { ...tokens, access_token: 'work' } });
+    const meta = await listOAuthMetadata();
+    expect(Object.keys(meta)).toEqual([KEY_A, `${KEY_A} work`]);
+    expect(meta[KEY_A]).not.toHaveProperty('account');
+    expect(meta[`${KEY_A} work`].account).toBe('work');
+    expect((await loadOAuthData('figma', URL_A))?.tokens?.access_token).toBe('abc');
+    expect((await loadOAuthData('figma', URL_A, 'work'))?.tokens?.access_token).toBe('work');
+
+    await clearOAuthTokens('figma', URL_A);
+    expect((await loadOAuthData('figma', URL_A))?.tokens).toBeUndefined();
+    expect((await loadOAuthData('figma', URL_A, 'work'))?.tokens?.access_token).toBe('work');
   });
 
   it('splits secrets and metadata in the shared shape, and round trips them', async () => {

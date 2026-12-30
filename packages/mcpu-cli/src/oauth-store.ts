@@ -15,6 +15,7 @@ export type TokenEndpointAuthMethod = 'client_secret_basic' | 'client_secret_pos
 /** One server's OAuth state as the client flow uses it, assembled from both files. */
 export interface OAuthServerData {
   serverUrl: string;
+  account?: string;
   clientInformation?: OAuthClientInformationMixed;
   tokens?: OAuthTokens;
   redirectUri?: string;
@@ -29,6 +30,7 @@ export interface OAuthServerData {
 export interface OAuthMetadataEntry {
   server: string;
   serverUrl: string;
+  account?: string;
   issuer?: string;
   clientId?: string;
   clientIdIssuedAt?: number;
@@ -72,14 +74,18 @@ export function normalizeServerUrl(url: string): string {
   }
 }
 
-/** Key of a server in both files: `<serverName>@<normalizedUrl>`. */
-export function oauthEntryKey(server: string, serverUrl: string): string {
-  return `${server}@${normalizeServerUrl(serverUrl)}`;
+/**
+ * Key of a login in both files: `<serverName>@<normalizedUrl>`, plus ` <account>` for a named one.
+ * A normalized http URL has no spaces, so the keys can't collide.
+ */
+export function oauthEntryKey(server: string, serverUrl: string, account?: string): string {
+  const key = `${server}@${normalizeServerUrl(serverUrl)}`;
+  return account ? `${key} ${account}` : key;
 }
 
 /** One login's refresh lock, shared with the dashboard. */
-export function getOAuthRefreshLockPath(server: string, serverUrl: string): string {
-  const id = createHash('sha256').update(oauthEntryKey(server, serverUrl)).digest('hex').slice(0, 16);
+export function getOAuthRefreshLockPath(server: string, serverUrl: string, account?: string): string {
+  const id = createHash('sha256').update(oauthEntryKey(server, serverUrl, account)).digest('hex').slice(0, 16);
   return join(getMcpuConfigDir(), `oauth-refresh-${id}.lock`);
 }
 
@@ -87,8 +93,10 @@ export function getOAuthRefreshLockPath(server: string, serverUrl: string): stri
  * Run `fn` while no other process can refresh, replace or clear this login.
  * May be held across network calls, unlike oauth.lock. Take it before oauth.lock, never inside.
  */
-export function withOAuthRefreshLock<T>(server: string, serverUrl: string, fn: () => Promise<T>): Promise<T> {
-  return withFileLock(getOAuthRefreshLockPath(server, serverUrl), fn, { staleMs: 120_000, timeoutMs: 60_000 });
+export function withOAuthRefreshLock<T>(
+  server: string, serverUrl: string, account: string | undefined, fn: () => Promise<T>
+): Promise<T> {
+  return withFileLock(getOAuthRefreshLockPath(server, serverUrl, account), fn, { staleMs: 120_000, timeoutMs: 60_000 });
 }
 
 async function readJson(path: string, ownerOnly: boolean): Promise<Record<string, unknown> | undefined> {
@@ -141,8 +149,10 @@ function dropUndefined<T extends object>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
-export async function loadOAuthData(serverName: string, serverUrl: string): Promise<OAuthServerData | undefined> {
-  const key = oauthEntryKey(serverName, serverUrl);
+export async function loadOAuthData(
+  serverName: string, serverUrl: string, account?: string
+): Promise<OAuthServerData | undefined> {
+  const key = oauthEntryKey(serverName, serverUrl, account);
   const meta = (await listOAuthMetadata())[key];
   const secret = (await readSecrets())[key];
   if (!meta && !secret) {
@@ -155,6 +165,7 @@ export async function loadOAuthData(serverName: string, serverUrl: string): Prom
     serverUrl: meta?.serverUrl ?? normalizeServerUrl(serverUrl),
     updatedAt: meta?.updatedAt ?? new Date(0).toISOString(),
   };
+  if (account) data.account = account;
   if (meta?.redirectUri) data.redirectUri = meta.redirectUri;
   if (meta?.scope) data.scope = meta.scope;
   if (meta?.tokenEndpointAuthMethod) data.tokenEndpointAuthMethod = meta.tokenEndpointAuthMethod;
@@ -180,7 +191,7 @@ export async function saveOAuthData(serverName: string, data: Omit<OAuthServerDa
 }
 
 async function saveLocked(serverName: string, data: Omit<OAuthServerData, 'updatedAt'>): Promise<string> {
-  const key = oauthEntryKey(serverName, data.serverUrl);
+  const key = oauthEntryKey(serverName, data.serverUrl, data.account);
   const { tokens, clientInformation: client } = data;
 
   const entries = await readSecrets();
@@ -199,6 +210,7 @@ async function saveLocked(serverName: string, data: Omit<OAuthServerData, 'updat
   servers[key] = dropUndefined({
     server: serverName,
     serverUrl: normalizeServerUrl(data.serverUrl),
+    account: data.account,
     issuer: tokens?.issuer ?? client?.issuer ?? prev?.issuer,
     clientId: client?.client_id,
     clientIdIssuedAt: client?.client_id_issued_at,
@@ -217,12 +229,11 @@ async function saveLocked(serverName: string, data: Omit<OAuthServerData, 'updat
  * Logout: delete the secrets entry, set loggedIn false and drop tokensExpireAt.
  * Returns false when there were no tokens to clear.
  */
-export async function clearOAuthTokens(serverName: string, serverUrl: string): Promise<boolean> {
-  return withFileLock(getOAuthLockPath(), () => clearLocked(serverName, serverUrl));
+export async function clearOAuthTokens(serverName: string, serverUrl: string, account?: string): Promise<boolean> {
+  return withFileLock(getOAuthLockPath(), () => clearLocked(oauthEntryKey(serverName, serverUrl, account)));
 }
 
-async function clearLocked(serverName: string, serverUrl: string): Promise<boolean> {
-  const key = oauthEntryKey(serverName, serverUrl);
+async function clearLocked(key: string): Promise<boolean> {
   const entries = await readSecrets();
   const secret = entries[key];
   if (secret) {

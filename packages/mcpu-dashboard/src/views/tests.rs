@@ -440,6 +440,43 @@ fn logins_under_urls_not_in_config_show_as_stale_with_log_out() {
 }
 
 #[test]
+fn extra_accounts_get_their_own_rows_and_controls() {
+    let key = |account| crate::oauth::store::account_key("atlassian", "https://mcp.atlassian.com/v1/mcp", Some(account));
+    let mut s = State::with_accounts();
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    s.auth_jobs.insert(key("bot"), crate::state::AuthJob { action: crate::state::AuthAction::Login, cancel: cancel.clone(), url: Some("https://auth/x".into()), auto: None });
+    let mut rt = runtime(s);
+    for present in [
+        "account-atlassian",
+        "auth-atlassian",
+        "auto-refresh-atlassian",
+        "login-atlassian ro",
+        "profiles-atlassian ro",
+        "refresh-atlassian ro",
+        "auto-refresh-atlassian ro",
+        "auth-url-atlassian bot",
+        "stale-atlassian ro",
+        "stale-atlassian old",
+    ] {
+        assert!(rt.find(present).is_some(), "no {present}");
+    }
+    assert!(rt.find("refresh-atlassian").is_none(), "work is not expired");
+    assert!(rt.find("stale-atlassian").is_none());
+    assert!(rt.find("account-notion").is_none(), "no accounts: no name");
+
+    press(&mut rt, "cancel-atlassian bot");
+    assert!(cancel.load(std::sync::atomic::Ordering::Relaxed));
+    press(&mut rt, "auto-refresh-atlassian ro");
+    assert!(!rt.state.settings.auto_refresh_for(&key("ro")) && rt.state.settings.auto_refresh_for(&key("work")));
+    // Fixture logouts fail and name the login they ran for.
+    for (button, who) in [("auth-atlassian", "atlassian (work)"), ("auth-atlassian ro", "atlassian (ro)"), ("logout-stale-atlassian old", "atlassian (old)")] {
+        press(&mut rt, button);
+        assert_eq!(rt.state.notice.take(), Some(format!("{who} logout: fixture logout failed")));
+        rt.frame(0.1);
+    }
+}
+
+#[test]
 fn auto_refresh_switches_per_login_and_in_settings() {
     let linear = crate::oauth::store::entry_key("linear", "https://mcp.linear.app/mcp");
     let mut s = State::with_fixtures();

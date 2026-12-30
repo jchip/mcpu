@@ -109,7 +109,7 @@ describe('executeCommand auth', () => {
     expect(result.output).toContain('Authentication successful');
     expect(result.output).toContain('/fake/mcpu/oauth-secrets.json');
     expect(result.output).toContain('Scope: mcp:tools');
-    expect(mocks.loadOAuthData).toHaveBeenCalledWith('remote', 'https://mcp.example.test/mcp');
+    expect(mocks.loadOAuthData).toHaveBeenCalledWith('remote', 'https://mcp.example.test/mcp', undefined);
   });
 
   it('fails when OAuth started but no tokens were saved', async () => {
@@ -211,15 +211,43 @@ describe('executeCommand auth', () => {
         '  https://mcp.example.test/mcp',
         '  https://old.example.test/mcp',
       ].join('\n'));
-      expect(mocks.logout).toHaveBeenCalledWith('remote');
+      expect(mocks.logout).toHaveBeenCalledWith('remote', undefined);
       expect(mocks.connect).not.toHaveBeenCalled();
     });
 
     it('logs out by name when the server is no longer configured', async () => {
       mocks.logout.mockResolvedValue({ server: 'gone', removed: true, revoked: false, removedUrls: ['https://gone.test/'] });
       const result = await executeCommand('auth', { server: 'gone', logout: true }, { config: configPath, cwd: testDir });
-      expect(mocks.logout).toHaveBeenCalledWith('gone');
+      expect(mocks.logout).toHaveBeenCalledWith('gone', undefined);
       expect(result.output).toContain('https://gone.test/');
+    });
+
+    it('logs out of the account in use, or the one named with --account', async () => {
+      await writeFile(configPath, JSON.stringify({
+        remote: { url: 'https://mcp.example.test/mcp', account: 'work', profiles: { codex: { account: 'ro' } } },
+      }));
+      mocks.logout.mockResolvedValue({
+        server: 'remote', account: 'work', removed: true, revoked: false, removedUrls: ['https://mcp.example.test/mcp'], otherAccounts: ['ro'],
+      });
+      const run = (extra: object, options = {}) =>
+        executeCommand('auth', { server: 'remote', logout: true, ...extra }, { config: configPath, cwd: testDir, ...options });
+      const result = await run({});
+      expect(mocks.logout).toHaveBeenLastCalledWith('remote', 'work');
+      expect(result.output).toContain('Logged out of "remote" (account work)');
+      expect(result.output).toContain('Still logged in to other accounts: ro. Log out with --account <name>.');
+      await run({}, { profile: 'codex' });
+      expect(mocks.logout).toHaveBeenLastCalledWith('remote', 'ro');
+      await run({ account: 'old' });
+      expect(mocks.logout).toHaveBeenLastCalledWith('remote', 'old');
+      await run({ account: 'default' });
+      expect(mocks.logout).toHaveBeenLastCalledWith('remote', undefined);
+    });
+
+    it('rejects --account without --logout', async () => {
+      const result = await executeCommand('auth', { server: 'remote', account: 'ro' }, { config: configPath, cwd: testDir });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('--account only works with --logout');
+      expect(mocks.connect).not.toHaveBeenCalled();
     });
 
     it('reports when nothing was saved', async () => {

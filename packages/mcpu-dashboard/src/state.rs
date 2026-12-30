@@ -12,12 +12,12 @@ use rune::{TextEdit, Waker};
 
 use crate::activity::{self, ActivityEvent, ActivityLog, Cursor};
 use crate::cli::{self, Cli, Fail, Limit, Runner, Tool};
-use crate::config::{self, Loaded, ServerConfig};
+use crate::config::{self, Loaded, Login, ServerConfig};
 use crate::config_write::WriteError;
 use crate::editor::{Deleting, Editor};
 use crate::form::Form;
 use crate::format::{now_ms, parse_iso};
-use crate::oauth::store::{Meta, Store, entry_key, normalize_url};
+use crate::oauth::store::{Meta, Store, account_key, normalize_url};
 use crate::oauth::{Auth, LoginReq};
 use crate::probe::{Probe, Prober};
 use crate::scan::{self, ScanResult};
@@ -103,6 +103,7 @@ pub enum Msg {
     /// A scan result and the scan's number; only the latest applies.
     Scanned(u64, ScanResult),
     LoginUrl(String, String),
+    /// A finished job: its store key, the login's name for notices, and the outcome.
     AuthDone(String, String, AuthAction, Result<(), String>),
     /// A probe result by normalized server URL.
     Probed(String, Probe),
@@ -118,6 +119,19 @@ pub struct Copied {
     pub value: String,
     /// In app seconds.
     pub until: f64,
+}
+
+/// An account's saved logins that the config does not use.
+#[derive(Debug, PartialEq)]
+pub struct Leftover<'a> {
+    pub account: Option<&'a str>,
+    pub urls: Vec<&'a str>,
+    /// The config still uses the account, only under another URL.
+    pub account_used: bool,
+}
+
+fn login_req(server: &str, l: &Login) -> LoginReq {
+    LoginReq { server: server.to_owned(), url: l.url.to_owned(), account: l.account.map(str::to_owned), oauth: l.oauth.cloned() }
 }
 
 /// Sends a message from a job and wakes the UI.
@@ -721,27 +735,24 @@ impl State {
     /// Polled with the time in ms: refreshes logins of configured servers that expire within
     /// [`REFRESH_AHEAD_MS`], one job per login, backing off after a failure.
     pub fn auto_refresh(&mut self, now: u64) {
-        let due: Vec<String> = self
+        let due: Vec<LoginReq> = self
             .loaded
             .servers
             .iter()
-            .filter_map(|sv| {
-                let (url, _) = sv.oauth_target()?;
-                let key = entry_key(&sv.name, url);
-                let meta = self.auth_meta(&sv.name, url).filter(|m| m.logged_in)?;
-                let expires = parse_iso(meta.tokens_expire_at.as_deref()?)?;
+            .flat_map(|sv| sv.logins().into_iter().map(|l| login_req(&sv.name, &l)))
+            .filter(|req| {
+                let key = req.key();
+                let expires = self.auth_meta(&key).filter(|m| m.logged_in).and_then(|m| parse_iso(m.tokens_expire_at.as_deref()?));
                 // Back off after a failure; at most one try a minute for short-lived tokens.
                 let waiting = self.refresh_retry.get(&key).is_some_and(|(at, _)| now < *at)
                     || self.refresh_started.get(&key).is_some_and(|at| now < at + REFRESH_GAP_MS);
-                let due = expires <= now + REFRESH_AHEAD_MS && self.settings.auto_refresh_for(&key);
-                (due && !waiting && !self.auth_jobs.contains_key(&key)).then(|| sv.name.clone())
+                let due = expires.is_some_and(|t| t <= now + REFRESH_AHEAD_MS) && self.settings.auto_refresh_for(&key);
+                due && !waiting && !self.auth_jobs.contains_key(&key)
             })
             .collect();
-        for name in due {
-            if let Some(req) = self.login_req(&name) {
-                self.refresh_started.insert(req.key(), now);
-            }
-            self.start_job(&name, AuthAction::Refresh, Some(now));
+        for req in due {
+            self.refresh_started.insert(req.key(), now);
+            self.start_job(&req.server, req.account.as_deref(), AuthAction::Refresh, Some(now));
         }
     }
 
@@ -768,31 +779,32 @@ impl State {
         self.save_settings();
     }
 
-    /// The store key and login request for a server that can log in.
-    pub fn login_req(&self, server: &str) -> Option<LoginReq> {
-        let (url, oauth) = self.loaded.server(server)?.oauth_target()?;
-        Some(LoginReq { server: server.to_owned(), url: url.to_owned(), oauth: oauth.cloned() })
+    /// The login request for an account the server uses.
+    pub fn login_req(&self, server: &str, account: Option<&str>) -> Option<LoginReq> {
+        let logins = self.loaded.server(server)?.logins();
+        logins.iter().find(|l| l.account == account).map(|l| login_req(server, l))
     }
 
-    /// The `oauth.json` entry of a server, by its configured URL.
-    pub fn auth_meta(&self, server: &str, url: &str) -> Option<&Meta> {
-        self.auth.as_ref().ok()?.get(&entry_key(server, url))
+    /// The `oauth.json` entry under a store key.
+    pub fn auth_meta(&self, key: &str) -> Option<&Meta> {
+        self.auth.as_ref().ok()?.get(key)
     }
 
-    /// URLs a server is still logged in under that are not its configured `url`.
-    pub fn stale_logins(&self, server: &str, url: &str) -> Vec<&str> {
+    /// Saved logins of a server that its config does not use, one per account.
+    pub fn leftover_logins(&self, server: &ServerConfig) -> Vec<Leftover<'_>> {
         let Ok(auth) = &self.auth else { return Vec::new() };
-        let key = entry_key(server, url);
-        auth.iter().filter(|(k, m)| **k != key && m.server == server && m.logged_in).map(|(_, m)| m.server_url.as_str()).collect()
+        let logins = server.logins();
+        let keys: Vec<String> = logins.iter().map(|l| account_key(&server.name, l.url, l.account)).collect();
+        let mut out: BTreeMap<Option<&str>, Vec<&str>> = BTreeMap::new();
+        for (_, m) in auth.iter().filter(|(k, m)| m.server == server.name && m.logged_in && !keys.contains(k)) {
+            out.entry(m.account.as_deref()).or_default().push(&m.server_url);
+        }
+        out.into_iter().map(|(account, urls)| Leftover { account, urls, account_used: logins.iter().any(|l| l.account == account) }).collect()
     }
 
-    pub fn auth_job(&self, server: &str, url: &str) -> Option<&AuthJob> {
-        self.auth_jobs.get(&entry_key(server, url))
-    }
-
-    /// The login state of a server that can log in. The probe only counts when not logged in.
-    pub fn login_state(&self, server: &str, url: &str) -> LoginState {
-        let meta = self.auth_meta(server, url).filter(|m| m.logged_in);
+    /// The state of the login under store key `key`. The probe of `url` only counts when not logged in.
+    pub fn login_state(&self, key: &str, url: &str) -> LoginState {
+        let meta = self.auth_meta(key).filter(|m| m.logged_in);
         if let Some(m) = meta {
             let expired = m.tokens_expire_at.as_deref().and_then(parse_iso).is_some_and(|t| t <= now_ms());
             return if expired { LoginState::Expired } else { LoginState::LoggedIn };
@@ -805,28 +817,31 @@ impl State {
         }
     }
 
-    /// Whether the Servers view shows `server` under its search and status filter.
+    /// Whether the Servers view shows `server` under its search and status filter. One matching
+    /// login is enough.
     pub fn server_shown(&self, server: &ServerConfig) -> bool {
         if !crate::search::matches(&self.server_search.text, &[&server.name, &server.target()]) {
             return false;
         }
         let Some(filter) = self.server_filter else { return true };
-        let Some((url, _)) = server.oauth_target() else { return false };
-        match (filter, self.login_state(&server.name, url)) {
-            (ServerFilter::LoggedIn, state) => state == LoginState::LoggedIn,
-            (ServerFilter::NeedsLogin, state) => matches!(state, LoginState::LoggedOut | LoginState::Expired),
-            (ServerFilter::Errors, state) => state == LoginState::Unreachable || self.refresh_failed(&entry_key(&server.name, url)).is_some(),
-        }
+        server.logins().iter().any(|l| {
+            let key = account_key(&server.name, l.url, l.account);
+            match (filter, self.login_state(&key, l.url)) {
+                (ServerFilter::LoggedIn, state) => state == LoginState::LoggedIn,
+                (ServerFilter::NeedsLogin, state) => matches!(state, LoginState::LoggedOut | LoginState::Expired),
+                (ServerFilter::Errors, state) => state == LoginState::Unreachable || self.refresh_failed(&key).is_some(),
+            }
+        })
     }
 
-    /// Probes HTTP servers that are not logged in and not probed yet, off the UI thread.
+    /// Probes HTTP servers with an account not logged in and not probed yet, off the UI thread.
     fn probe_servers(&mut self) {
         let urls: Vec<String> = self
             .loaded
             .servers
             .iter()
-            .filter_map(|sv| sv.oauth_target().map(|(url, _)| (sv.name.as_str(), url)))
-            .filter(|(name, url)| !self.auth_meta(name, url).is_some_and(|m| m.logged_in))
+            .flat_map(|sv| sv.logins().into_iter().map(|l| (account_key(&sv.name, l.url, l.account), l.url)))
+            .filter(|(key, _)| !self.auth_meta(key).is_some_and(|m| m.logged_in))
             .map(|(_, url)| url.to_owned())
             .collect();
         for url in urls {
@@ -854,15 +869,20 @@ impl State {
         self.probes.get(&normalize_url(url))
     }
 
-    pub fn start_auth(&mut self, server: &str, action: AuthAction) {
-        self.start_job(server, action, None);
+    pub fn start_auth(&mut self, server: &str, account: Option<&str>, action: AuthAction) {
+        self.start_job(server, account, action, None);
     }
 
     /// `auto` is the poll time of an automatic refresh.
-    fn start_job(&mut self, server: &str, action: AuthAction, auto: Option<u64>) {
+    fn start_job(&mut self, server: &str, account: Option<&str>, action: AuthAction, auto: Option<u64>) {
         // An mtime can miss a quick edit: read the config so a login never uses a stale URL.
         self.reload_config();
-        let Some(req) = self.login_req(server) else { return };
+        // Logout also takes an account the config no longer uses.
+        let unused = || {
+            let (url, _) = self.loaded.server(server).filter(|_| action == AuthAction::Logout)?.oauth_target()?;
+            Some(LoginReq { server: server.to_owned(), url: url.to_owned(), account: account.map(str::to_owned), oauth: None })
+        };
+        let Some(req) = self.login_req(server, account).or_else(unused) else { return };
         let key = req.key();
         if self.auth_jobs.contains_key(&key) {
             return;
@@ -876,12 +896,13 @@ impl State {
                 (AuthAction::Refresh, None) => svc.auth.refresh(&req),
                 (AuthAction::Logout, _) => svc.auth.logout(&req),
             };
-            Msg::AuthDone(key, req.server, action, r)
+            let who = req.account.map_or(req.server.clone(), |a| format!("{} ({a})", req.server));
+            Msg::AuthDone(key, who, action, r)
         });
     }
 
-    pub fn cancel_login(&mut self, server: &str, url: &str) {
-        if let Some(job) = self.auth_jobs.get(&entry_key(server, url)) {
+    pub fn cancel_login(&mut self, key: &str) {
+        if let Some(job) = self.auth_jobs.get(key) {
             job.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -1016,6 +1037,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::fixtures;
+    use crate::oauth::store::entry_key;
     use rune::TextEdit;
 
     fn names(s: &State) -> Vec<String> {
@@ -1048,7 +1070,7 @@ mod tests {
         assert_eq!(shown(&s), ["figma", "staging"], "failed automatic refresh");
         s.server_search = TextEdit::new("fig");
         assert_eq!(shown(&s), ["figma"], "search and filter combine");
-        assert_eq!(s.login_state("figma-desktop", "http://127.0.0.1:3845/mcp"), LoginState::Open);
+        assert_eq!(s.login_state(&entry_key("figma-desktop", "http://127.0.0.1:3845/mcp"), "http://127.0.0.1:3845/mcp"), LoginState::Open);
     }
 
     #[test]
@@ -1056,10 +1078,10 @@ mod tests {
         let s = State::with_fixtures();
         assert_eq!(s.active.as_ref().map(|e| &e.target), Some(&Target::User));
         assert_eq!(s.server_names(), ["atlassian", "events", "figma", "figma-desktop", "filesystem", "github", "internal-api", "linear", "notion", "staging"], "sorted by name");
-        let linear = s.auth_meta("linear", "https://mcp.linear.app/mcp").unwrap();
+        let linear = s.auth_meta(&entry_key("linear", "https://mcp.linear.app/mcp")).unwrap();
         assert!(linear.logged_in);
-        assert!(s.login_req("internal-api").is_none(), "credential header: no OAuth");
-        assert!(s.login_req("events").is_none(), "websocket: no OAuth");
+        assert!(s.login_req("internal-api", None).is_none(), "credential header: no OAuth");
+        assert!(s.login_req("events", None).is_none(), "websocket: no OAuth");
         assert!(s.activity.loaded() && s.activity.events.len() == 6);
     }
 
@@ -1078,10 +1100,10 @@ mod tests {
     #[test]
     fn login_and_logout_run_through_auth_and_clear_the_job() {
         let mut s = State::with_fixtures();
-        s.start_auth("figma", AuthAction::Login);
+        s.start_auth("figma", None, AuthAction::Login);
         assert!(s.auth_jobs.is_empty());
         assert!(s.notice.is_none());
-        s.start_auth("linear", AuthAction::Logout);
+        s.start_auth("linear", None, AuthAction::Logout);
         assert_eq!(s.notice.as_deref(), Some("linear logout: fixture logout failed"));
     }
 
@@ -1275,14 +1297,14 @@ mod tests {
     }
 
     fn linear_url(s: &State) -> Option<String> {
-        s.login_req("linear").map(|r| r.url)
+        s.login_req("linear", None).map(|r| r.url)
     }
 
     #[test]
     fn login_reads_the_config_again_first() {
         let (mut s, logins) = edited_home("login");
         write(&s.paths.user_config(), &servers("https://new.example/mcp"), 2);
-        s.start_auth("linear", AuthAction::Login);
+        s.start_auth("linear", None, AuthAction::Login);
         assert_eq!(*logins.lock().unwrap(), ["https://new.example/mcp"]);
         assert_eq!(linear_url(&s).as_deref(), Some("https://new.example/mcp"));
     }
@@ -1342,8 +1364,8 @@ mod tests {
         s.editor.as_mut().unwrap().name = TextEdit::new("lin2");
         s.save_editor();
         assert!(s.editor.is_none() && s.loaded.server("lin2").is_some());
-        assert!(s.auth_meta("lin2", url).is_some_and(|m| m.logged_in), "login moved");
-        assert!(s.auth_meta("linear", url).is_none());
+        assert!(s.auth_meta(&new_key).is_some_and(|m| m.logged_in), "login moved");
+        assert!(s.auth_meta(&old_key).is_none());
         assert_eq!(s.settings.auto_refresh_servers.get(&new_key), Some(&false), "choice moved");
         assert!(!s.settings.auto_refresh_servers.contains_key(&old_key));
     }
@@ -1422,6 +1444,62 @@ mod tests {
         }});
         write(&s.store.meta_path(), &meta.to_string(), 1);
         s.refresh_auth();
+    }
+
+    #[test]
+    fn accounts_log_in_refresh_and_filter_on_their_own() {
+        let mut s = State::with_accounts();
+        let url = "https://mcp.atlassian.com/v1/mcp";
+        let key = |a| account_key("atlassian", url, Some(a));
+        assert_eq!(s.login_state(&key("work"), url), LoginState::LoggedIn);
+        assert_eq!(s.login_state(&key("ro"), url), LoginState::Expired);
+        assert_eq!(s.login_state(&key("bot"), url), LoginState::LoggedOut);
+        assert!(s.probe(url).is_some(), "probed for the account not logged in");
+        let ro = s.login_req("atlassian", Some("ro")).unwrap();
+        assert_eq!((ro.key(), ro.oauth.map(|o| o.client_id)), (key("ro"), Some("ro-app".into())), "the profile's client");
+        assert!(s.login_req("atlassian", None).is_none(), "the default account is not used");
+
+        let left = |account, url, account_used| Leftover { account: Some(account), urls: vec![url], account_used };
+        assert_eq!(s.leftover_logins(s.loaded.server("atlassian").unwrap()), [left("old", url, false), left("ro", "https://mcp.atlassian.example/old", true)]);
+
+        for (filter, want) in [(ServerFilter::LoggedIn, &["atlassian"][..]), (ServerFilter::NeedsLogin, &["atlassian", "notion"]), (ServerFilter::Errors, &[])] {
+            s.server_filter = Some(filter);
+            assert_eq!(shown(&s), want, "{filter:?}");
+        }
+        s.refresh_retry.insert(key("ro"), (0, "invalid_grant".into()));
+        assert_eq!(shown(&s), ["atlassian"], "an extra account's error counts");
+
+        s.start_auth("atlassian", Some("ro"), AuthAction::Logout);
+        assert_eq!(s.notice.take().as_deref(), Some("atlassian (ro) logout: fixture logout failed"));
+        s.start_auth("atlassian", Some("old"), AuthAction::Logout);
+        assert_eq!(s.notice.take().as_deref(), Some("atlassian (old) logout: fixture logout failed"), "an unused account can log out");
+        s.start_auth("atlassian", Some("old"), AuthAction::Refresh);
+        assert_eq!(s.notice, None, "but nothing else");
+    }
+
+    #[test]
+    fn auto_refresh_covers_every_account_and_renames_carry_their_choices() {
+        let (s, _) = edited_home("auto-accounts");
+        let config = r#"{ "linear": { "url": "https://old.example/mcp", "profiles": { "p": { "account": "ro" }, "q": { "account": "ro" }, "r": { "account": "off" } } } }"#;
+        write(&s.paths.user_config(), config, 2);
+        let (mut s, log) = home_state(s.paths.clone(), Settings::default(), false);
+        let keys = [None, Some("ro"), Some("off"), Some("gone")].map(|account| {
+            let key = account_key("linear", "https://old.example/mcp", account);
+            let meta = Meta { server: "linear".into(), server_url: "https://old.example/mcp".into(), account: account.map(str::to_owned), tokens_expire_at: Some(crate::format::iso(T)), ..Default::default() };
+            s.store.save(&key, meta, crate::oauth::store::Secret::default()).unwrap();
+            key
+        });
+        s.refresh_auth();
+        s.set_auto_refresh(&keys[2], false);
+        s.auto_refresh(T);
+        let by = T + REFRESH_AHEAD_MS;
+        assert_eq!(take(&log), [format!("refresh {} by {by}", keys[0]), format!("refresh {} by {by}", keys[1])], "once per account the config uses");
+
+        s.open_edit("linear");
+        s.editor.as_mut().unwrap().name = TextEdit::new("lin2");
+        s.save_editor();
+        assert_eq!(s.settings.auto_refresh_servers, BTreeMap::from([("lin2@https://old.example/mcp off".to_owned(), false)]));
+        assert!(s.auth_meta("lin2@https://old.example/mcp ro").is_some_and(|m| m.logged_in && m.account.as_deref() == Some("ro")));
     }
 
     fn refreshing(name: &str, settings: Settings, fail: bool) -> (State, Log) {

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use super::store::entry_key;
 use super::*;
 use crate::targets::tests::temp_dir;
 
@@ -233,7 +234,7 @@ fn rig(name: &str) -> Rig {
 }
 
 fn req(mock: &Mock, oauth: Option<OAuthConfig>) -> LoginReq {
-    LoginReq { server: "demo".into(), url: mock.url(), oauth }
+    LoginReq { server: "demo".into(), url: mock.url(), account: None, oauth }
 }
 
 fn login(r: &Rig, req: &LoginReq) -> Result<String, String> {
@@ -322,6 +323,38 @@ fn logout_clears_and_revokes_every_url_of_the_server() {
     assert!(list[&entry_key("other", &mock.url())].logged_in, "other servers keep theirs");
     let revoked: Vec<String> = mock.seen("/auth/revoke").iter().map(|s| s.form["token"].clone()).collect();
     assert_eq!(revoked, ["refresh-1", "access-1"], "with the entry's own client");
+    std::fs::remove_dir_all(&r.root).unwrap();
+}
+
+#[test]
+fn each_account_has_its_own_login_refresh_and_logout() {
+    let mock = Mock::start(Opts::default());
+    let r = rig("oauth-accounts");
+    let default = req(&mock, None);
+    let work = LoginReq { account: Some("work".into()), ..default.clone() };
+    let work_old = LoginReq { url: format!("{}/old/mcp", mock.base), ..work.clone() };
+    login(&r, &default).unwrap();
+    login(&r, &work).unwrap();
+    let copy = Meta { server_url: work_old.url.clone(), ..r.oauth.store.list().unwrap()[&work.key()].clone() };
+    r.oauth.store.save(&work_old.key(), copy, r.oauth.store.secret(&work.key()).unwrap().unwrap()).unwrap();
+    assert_eq!(work.key(), format!("{} work", default.key()));
+
+    r.oauth.refresh(&work).unwrap();
+    let token = |rq: &LoginReq| r.oauth.store.secret(&rq.key()).unwrap().and_then(|s| s.token("access_token").map(str::to_owned));
+    assert_eq!((token(&default).as_deref(), token(&work).as_deref()), (Some("access-1"), Some("access-3")));
+    let account = |rq: &LoginReq| r.oauth.store.list().unwrap()[&rq.key()].account.clone();
+    assert_eq!((account(&default), account(&work).as_deref()), (None, Some("work")), "kept by a refresh");
+
+    // Any URL, but only this account.
+    r.oauth.logout(&work).unwrap();
+    assert_eq!((token(&work), token(&work_old)), (None, None));
+    assert_eq!(token(&default).as_deref(), Some("access-1"));
+    assert_eq!(account(&work).as_deref(), Some("work"));
+
+    login(&r, &work).unwrap();
+    r.oauth.logout(&default).unwrap();
+    assert_eq!(token(&default), None);
+    assert!(token(&work).is_some(), "logging out the default account keeps the named one");
     std::fs::remove_dir_all(&r.root).unwrap();
 }
 

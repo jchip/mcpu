@@ -103,6 +103,7 @@ const SCENES: &[Scene] = &[
         s.refresh_retry.insert(key.clone(), (0, "invalid_grant: refresh token expired".to_owned()));
         s.settings.auto_refresh_servers.insert(key, false);
     }),
+    ("servers-accounts", |s| *s = State::with_accounts()),
     ("servers-search", |s| {
         fixtures(s, Tab::Servers);
         s.server_search = rune::TextEdit::new("figma");

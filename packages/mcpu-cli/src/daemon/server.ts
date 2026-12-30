@@ -758,9 +758,10 @@ export class DaemonServer {
     this.app.post('/api/auth/:server/_logout', async (req: Request, res: Response) => {
       const serverName = req.params.server;
       try {
+        const config = this.configs.get(serverName);
         // Live connections hold tokens in memory and would save them back on refresh.
         await this.dropServerConnections(serverName);
-        const result = await logout(serverName);
+        const result = await logout(serverName, config && isHttpConfig(config) ? config.account : undefined);
         res.json(successResponse(result));
       } catch (error) {
         res.status(500).json(errorResponse('DAEMON_ERROR', getErrorMessage(error), { server: serverName }));

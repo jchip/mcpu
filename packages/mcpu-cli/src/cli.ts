@@ -84,6 +84,10 @@ const nc = new NixClap({
         desc: 'Use specific config file',
         args: '<file string>',
       },
+      profile: {
+        desc: 'Use the server logins listed under this profile in the config',
+        args: '<name string>',
+      },
       verbose: {
         desc: 'Show detailed logging',
       },
@@ -188,6 +192,10 @@ const nc = new NixClap({
           },
           logout: {
             desc: 'Revoke and delete saved OAuth credentials for the server',
+          },
+          account: {
+            desc: 'With --logout: the account to log out of',
+            args: '<name string>',
           },
         },
         exec: async () => {

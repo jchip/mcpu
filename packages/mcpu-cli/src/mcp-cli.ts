@@ -12,6 +12,7 @@ import { getErrorMessage } from './utils/error.ts';
 
 interface McpCommandOptions {
   config?: string;
+  profile?: string;
   verbose?: boolean;
   autoDisconnect?: boolean;
   idleTimeoutMs?: number;
@@ -74,6 +75,10 @@ new NixClap({ name: 'mcpu-mcp' })
         desc: 'Use specific config file',
         args: '<file string>',
       },
+      profile: {
+        desc: 'Use the server logins listed under this profile in the config',
+        args: '<name string>',
+      },
       verbose: {
         desc: 'Show detailed logging to stderr',
       },
@@ -106,6 +111,7 @@ new NixClap({ name: 'mcpu-mcp' })
 
       await mcpCommand({
         config: opts.config as string | undefined,
+        profile: opts.profile as string | undefined,
         verbose: opts.verbose as boolean | undefined,
         autoDisconnect: opts['auto-disconnect'] as boolean | undefined,
         idleTimeoutMs,

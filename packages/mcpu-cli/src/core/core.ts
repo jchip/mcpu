@@ -32,6 +32,10 @@ const GLOBAL_OPTIONS = {
     desc: 'Use specific config file',
     args: '<file string>',
   },
+  profile: {
+    desc: 'Use the server logins listed under this profile in the config',
+    args: '<name string>',
+  },
   verbose: {
     desc: 'Show detailed logging',
   },
@@ -177,6 +181,10 @@ function createParserCLI() {
             logout: {
               desc: 'Revoke and delete saved OAuth credentials for the server',
             },
+            account: {
+              desc: 'With --logout: the account to log out of',
+              args: '<name string>',
+            },
           },
         },
         batch: {
@@ -292,11 +300,23 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
 
     // Extract global options from root command
     const opts = parsed.command.jsonMeta.opts;
+    // After `call`, --profile belongs to the tool.
+    const beforeCommand = argv.slice(0, commandIndex).some(a => a === '--profile' || a.startsWith('--profile='));
+    const profileOpt = commandName !== 'call' || beforeCommand ? opts.profile as string | undefined : undefined;
+    // A session keeps the profile it started with, since its connections are already logged in.
+    if (configDiscovery && profileOpt !== undefined && profileOpt !== configDiscovery.profile) {
+      return {
+        success: false,
+        error: `This session uses ${configDiscovery.profile ? `profile "${configDiscovery.profile}"` : 'no profile'}. --profile can only be set when it starts.`,
+        exitCode: 1,
+      };
+    }
     const globalOptions = {
       json: opts.json as boolean | undefined,
       yaml: opts.yaml as boolean | undefined,
       raw: opts.raw as boolean | undefined,
-      config: opts.config as string | undefined,
+      config: (opts.config as string | undefined) ?? configDiscovery?.configFile,
+      profile: profileOpt ?? configDiscovery?.profile,
       verbose: opts.verbose as boolean | undefined,
       noCache: opts.cache === false ? true : undefined,
       cwd,
@@ -305,6 +325,13 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
       configs,
       configDiscovery,
     };
+
+    // Nested calls of batch and exec take --config and --profile from here.
+    const nestedDiscovery = configDiscovery ?? new ConfigDiscovery({
+      configFile: globalOptions.config,
+      profile: globalOptions.profile,
+      verbose: globalOptions.verbose,
+    });
 
     // Get the sub-command data from parsed result
     const subCommands = parsed.command.jsonMeta.subCommands;
@@ -424,6 +451,7 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
           server: args.server as string | undefined,
           list: localOpts.list as boolean | undefined,
           logout: localOpts.logout as boolean | undefined,
+          account: localOpts.account as string | undefined,
         }, globalOptions);
       }
 
@@ -448,7 +476,7 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
           cwd,
           connectionPool,
           configs,
-          configDiscovery,
+          configDiscovery: nestedDiscovery,
         });
       }
 
@@ -483,7 +511,7 @@ export async function coreExecute(options: CoreExecutionOptions): Promise<Comman
           cwd,
           connectionPool,
           configs,
-          configDiscovery,
+          configDiscovery: nestedDiscovery,
         });
       }
 

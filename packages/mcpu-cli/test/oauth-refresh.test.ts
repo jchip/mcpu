@@ -168,6 +168,22 @@ describe('shared OAuth login', () => {
     expect(server.refreshes).toBe(1);
   }, 20_000);
 
+  it('refreshes a named account without touching the shared login', async () => {
+    const shared = await saved();
+    await saveOAuthData('demo', {
+      serverUrl: server.url,
+      account: 'work',
+      clientInformation: { client_id: 'cid', issuer: server.base },
+      tokens: { access_token: 'at1', token_type: 'Bearer', refresh_token: 'rt1', issuer: server.base },
+    });
+    const session = await new MCPClient().connect('demo', { url: server.url, account: 'work' });
+    server.expire();
+    await session.client.listTools();
+    expect((await loadOAuthData('demo', server.url, 'work'))?.tokens).toMatchObject({ access_token: 'at2', refresh_token: 'rt2' });
+    expect(await saved()).toEqual(shared);
+    await session.client.close();
+  });
+
   it('stops using a login that was logged out elsewhere', async () => {
     const session = await connect();
     await clearOAuthTokens('demo', server.url);

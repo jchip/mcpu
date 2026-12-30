@@ -1,6 +1,6 @@
 import { MCPClient, type MCPConnection } from '../client.ts';
 import type { MCPServerConfig } from '../types.ts';
-import { SchemaCache } from '../cache.ts';
+import { SchemaCache, schemaCacheName } from '../cache.ts';
 import { createLogger, logServerDisconnect } from '../logging.ts';
 import { recordActivity } from './activity.ts';
 import { getErrorMessage } from '../utils/error.ts';
@@ -188,7 +188,7 @@ export class ConnectionPool {
     recordActivity({ type: 'connect', server: serverName, connectionId: id });
 
     // New connection - always kick off async cache refresh check
-    this.refreshCacheAsync(serverName, connection);
+    this.refreshCacheAsync(serverName, config, connection);
 
     return info;
   }
@@ -197,7 +197,7 @@ export class ConnectionPool {
    * Async cache refresh - always runs on first connection
    * Fire-and-forget, does not block the caller
    */
-  private refreshCacheAsync(serverName: string, connection: MCPConnection): void {
+  private refreshCacheAsync(serverName: string, config: MCPServerConfig, connection: MCPConnection): void {
     // Don't refresh if already refreshing this server
     if (this.refreshingServers.has(serverName)) {
       return;
@@ -207,7 +207,7 @@ export class ConnectionPool {
 
     // Fire and forget - fetch tools and update cache
     // Use .catch() to ensure no unhandled rejections
-    this.doRefreshCache(serverName, connection).catch((error) => {
+    this.doRefreshCache(serverName, config, connection).catch((error) => {
       console.error(`[${serverName}] Background cache refresh failed:`, error);
     });
   }
@@ -215,11 +215,11 @@ export class ConnectionPool {
   /**
    * Internal cache refresh implementation
    */
-  private async doRefreshCache(serverName: string, connection: MCPConnection): Promise<void> {
+  private async doRefreshCache(serverName: string, config: MCPServerConfig, connection: MCPConnection): Promise<void> {
     try {
       const response = await connection.client.listTools();
       const tools = response.tools || [];
-      await this.schemaCache.set(serverName, tools);
+      await this.schemaCache.set(schemaCacheName(serverName, config), tools);
     } finally {
       this.refreshingServers.delete(serverName);
     }
@@ -238,7 +238,7 @@ export class ConnectionPool {
     try {
       const response = await connection.client.listTools();
       const tools = response.tools || [];
-      await this.schemaCache.set(serverName, tools);
+      await this.schemaCache.set(schemaCacheName(serverName, this.configs.get(serverName)), tools);
     } catch (error) {
       console.error(`[${serverName}] Sync cache refresh failed:`, error);
       throw error;

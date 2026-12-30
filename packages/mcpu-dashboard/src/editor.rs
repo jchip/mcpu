@@ -241,7 +241,7 @@ impl Editor {
                 let command = required(&self.command, "Enter a command.")?;
                 let args: Vec<Value> = self.args.text.lines().map(|l| l.trim_end_matches('\r')).filter(|l| !l.is_empty()).map(|l| Value::String(l.into())).collect();
                 let env = pair_map(&self.env, "Env")?;
-                for k in ["type", "url", "headers", "oauth"] {
+                for k in ["type", "url", "headers", "oauth", "account", "profiles"] {
                     m.shift_remove(k);
                 }
                 set(&mut m, "command", Some(command));
@@ -268,7 +268,7 @@ impl Editor {
             }
             Kind::WebSocket => {
                 let url = required(&self.url, "Enter a URL.")?;
-                for k in ["command", "args", "env", "extraArgs", "headers", "oauth"] {
+                for k in ["command", "args", "env", "extraArgs", "headers", "oauth", "account", "profiles"] {
                     m.shift_remove(k);
                 }
                 set(&mut m, "type", Some(Value::String("websocket".into())));
@@ -425,6 +425,29 @@ mod tests {
         assert_eq!(v, json!({ "usage": "info", "url": "https://y/mcp", "headers": { "A": "2" }, "oauth": { "clientId": "c", "extra": 1, "scope": "read" }, "cacheTTL": 5 }));
         let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["usage", "url", "headers", "oauth", "cacheTTL"], "order kept");
+    }
+
+    #[test]
+    fn account_and_profiles_survive_a_form_edit_and_json_accepts_them() {
+        let profiles = json!({ "codex": { "account": "ro", "oauth": { "clientId": "c" } } });
+        let p = file("editor-accounts", json!({ "x": { "url": "https://x/mcp", "account": "work", "profiles": profiles } }));
+        let mut e = Editor::edit("x", p.clone()).unwrap();
+        assert!(!e.raw, "opens as a form");
+        e.url = TextEdit::new("https://y/mcp");
+        e.save().unwrap();
+        assert_eq!(entry(&p, "x"), json!({ "url": "https://y/mcp", "account": "work", "profiles": profiles }));
+
+        let mut e = Editor::edit("x", p.clone()).unwrap();
+        e.toggle_raw();
+        e.json = TextEdit::new(r#"{ "url": "https://y/mcp", "account": "a b" }"#);
+        assert!(matches!(e.save(), Err(WriteError::Invalid(_))));
+        e.json = TextEdit::new(r#"{ "url": "https://y/mcp", "profiles": { "p": { "account": "me@x.com" } } }"#);
+        e.save().unwrap();
+        assert_eq!(entry(&p, "x")["profiles"]["p"]["account"], "me@x.com");
+
+        let mut e = Editor::edit("x", p).unwrap();
+        e.kind = Kind::WebSocket;
+        assert_eq!(e.value().unwrap(), json!({ "type": "websocket", "url": "https://y/mcp" }), "only http servers have them");
     }
 
     #[test]

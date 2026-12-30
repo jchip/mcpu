@@ -39,6 +39,15 @@ const OAuthClientConfigSchema = z.object({
   tokenEndpointAuthMethod: z.enum(['client_secret_basic', 'client_secret_post', 'none']).optional(),
 });
 
+// Names used in OAuth store keys and shell hints
+const LoginNameSchema = z.string().regex(/^[A-Za-z0-9._@+-]{1,64}$/);
+
+// The login a profile uses for one server
+const ServerProfileSchema = z.object({
+  account: LoginNameSchema,
+  oauth: OAuthClientConfigSchema.optional(), // Replaces the server's oauth
+});
+
 // MCP Server Configuration Schema (stdio)
 const StdioConfigSchema = CommonConfigSchema.extend({
   command: z.string(),
@@ -54,6 +63,8 @@ const HttpConfigSchema = CommonConfigSchema.extend({
   url: z.string(),
   headers: z.record(z.string()).optional(),
   oauth: OAuthClientConfigSchema.optional(),
+  account: LoginNameSchema.optional(), // Named OAuth login; none (or "default") is the shared one
+  profiles: z.record(LoginNameSchema, ServerProfileSchema).optional(), // Logins selected with --profile
 });
 
 // MCP Server Configuration Schema (WebSocket)

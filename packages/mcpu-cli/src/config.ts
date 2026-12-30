@@ -3,7 +3,7 @@ import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { existsSync, statSync } from 'fs';
 import { ZodError } from 'zod';
-import { ProjectMCPConfigSchema, type MCPServerConfig, isStdioConfig, type StdioConfig, type ServerAutoSaveConfig, type ToolAutoSaveConfig, type CollapseOptionalsConfig, type ContextKeywords } from './types.ts';
+import { ProjectMCPConfigSchema, type MCPServerConfig, isHttpConfig, isStdioConfig, type StdioConfig, type ServerAutoSaveConfig, type ToolAutoSaveConfig, type CollapseOptionalsConfig, type ContextKeywords } from './types.ts';
 
 /**
  * Format Zod validation errors into human-readable messages
@@ -114,7 +114,27 @@ function fingerprintFile(filepath: string): string {
  */
 export type ExtendedServerConfig = MCPServerConfig & {
   autoSaveResponse?: ServerAutoSaveConfig;
+  profile?: string; // The --profile that chose this server's login
 };
+
+/** An account name as store keys use it: "default" is the login without a name. */
+export function normalizeAccount(account?: string): string | undefined {
+  return account === 'default' ? undefined : account;
+}
+
+/** Apply the selected profile's login to a server and drop the profile list. */
+function resolveLogin(config: ExtendedServerConfig, profile?: string): ExtendedServerConfig {
+  if (!isHttpConfig(config)) return config;
+  const { profiles, account, ...rest } = config;
+  const login = profile !== undefined && profiles && Object.hasOwn(profiles, profile) ? profiles[profile] : undefined;
+  const name = normalizeAccount(login ? login.account : account);
+  return {
+    ...rest,
+    ...(name !== undefined && { account: name }),
+    ...(login?.oauth && { oauth: login.oauth }),
+    ...(login && { profile }),
+  };
+}
 
 /**
  * Discovers MCP server configurations from multiple sources:
@@ -141,13 +161,23 @@ export class ConfigDiscovery {
   private options: {
     configFile?: string;
     verbose?: boolean;
+    profile?: string;
   };
 
   constructor(options: {
     configFile?: string;
     verbose?: boolean;
+    profile?: string; // Select the logins servers list under this profile
   } = {}) {
     this.options = options;
+  }
+
+  get configFile(): string | undefined {
+    return this.options.configFile;
+  }
+
+  get profile(): string | undefined {
+    return this.options.profile;
   }
 
   async loadConfigs(cwd?: string): Promise<Map<string, MCPServerConfig>> {
@@ -199,7 +229,22 @@ export class ConfigDiscovery {
       }
     }
 
+    this.resolveLogins();
     return this.configs;
+  }
+
+  /** Give each server its login. Throws when no server has the profile, so a typo can't use a broader login. */
+  private resolveLogins(): void {
+    const { profile } = this.options;
+    const known = new Set<string>();
+    for (const [name, config] of this.configs) {
+      if (isHttpConfig(config)) Object.keys(config.profiles ?? {}).forEach(p => known.add(p));
+      this.configs.set(name, resolveLogin(config, profile));
+    }
+    if (profile !== undefined && !known.has(profile)) {
+      const names = [...known].sort().join(', ');
+      throw new Error(`Profile "${profile}" not found in mcpu config. ${names ? `Profiles: ${names}` : 'No server has profiles.'}`);
+    }
   }
 
   /**

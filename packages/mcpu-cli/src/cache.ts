@@ -3,7 +3,7 @@ import { homedir } from 'os';
 import { join } from 'path';
 import { existsSync } from 'fs';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
-import type { CacheEntry } from './types.ts';
+import type { CacheEntry, MCPServerConfig } from './types.ts';
 
 const CACHE_DIR = process.env.XDG_CACHE_HOME
   ? join(process.env.XDG_CACHE_HOME, 'mcpu')
@@ -14,6 +14,12 @@ const CACHE_VERSION = '1.0.0';
 export interface CacheResult {
   tools: Tool[];
   expired: boolean;
+}
+
+/** Cache name of a server. Accounts can see different tools, so each has its own. */
+export function schemaCacheName(serverName: string, config?: MCPServerConfig): string {
+  const account = config && 'account' in config ? config.account : undefined;
+  return account ? `${serverName}@${account}` : serverName;
 }
 
 /**
@@ -47,7 +53,7 @@ export class SchemaCache {
    */
   private getCachePath(serverName: string): string {
     // Sanitize server name for filesystem
-    const safeName = serverName.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeName = serverName.replace(/[^a-zA-Z0-9_@-]/g, '_');
     return join(this.cacheDir, `${safeName}.json`);
   }
 

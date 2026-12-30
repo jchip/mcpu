@@ -27,10 +27,31 @@ pub struct OAuthConfig {
     pub token_endpoint_auth_method: Option<String>,
 }
 
+/// A named choice of account for a server.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub name: String,
+    /// `None` is the default account.
+    pub account: Option<String>,
+    /// Replaces the server's whole `oauth` when set.
+    pub oauth: Option<OAuthConfig>,
+}
+
+/// One login a server can have: its own account, or another one its profiles use.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Login<'a> {
+    pub url: &'a str,
+    /// `None` is the default account.
+    pub account: Option<&'a str>,
+    pub oauth: Option<&'a OAuthConfig>,
+    /// The profiles that use this account, in file order.
+    pub profiles: Vec<&'a str>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Transport {
     Stdio { command: String, args: Vec<String>, env: BTreeMap<String, String> },
-    Http { url: String, headers: BTreeMap<String, String>, oauth: Option<OAuthConfig> },
+    Http { url: String, headers: BTreeMap<String, String>, oauth: Option<OAuthConfig>, account: Option<String>, profiles: Vec<Profile> },
     WebSocket { url: String },
 }
 
@@ -62,9 +83,25 @@ impl ServerConfig {
     /// URL and OAuth config of an HTTP server that can log in: one without a credential header.
     pub fn oauth_target(&self) -> Option<(&str, Option<&OAuthConfig>)> {
         match &self.transport {
-            Transport::Http { url, headers, oauth } if !has_credential_header(headers) => Some((url, oauth.as_ref())),
+            Transport::Http { url, headers, oauth, .. } if !has_credential_header(headers) => Some((url, oauth.as_ref())),
             _ => None,
         }
+    }
+
+    /// The logins of a server that can log in, one per account: its own first, then its
+    /// profiles' in file order. The first use of an account decides its `oauth`.
+    pub fn logins(&self) -> Vec<Login<'_>> {
+        let (Some((url, oauth)), Transport::Http { account, profiles, .. }) = (self.oauth_target(), &self.transport) else {
+            return Vec::new();
+        };
+        let mut out = vec![Login { url, account: account.as_deref(), oauth, profiles: Vec::new() }];
+        for p in profiles {
+            match out.iter_mut().find(|l| l.account == p.account.as_deref()) {
+                Some(login) => login.profiles.push(&p.name),
+                None => out.push(Login { url, account: p.account.as_deref(), oauth: p.oauth.as_ref().or(oauth), profiles: vec![&p.name] }),
+            }
+        }
+        out
     }
 }
 
@@ -195,8 +232,10 @@ fn server(v: &Value) -> Option<Transport> {
         && kind.is_none_or(|t| t == "http")
         && let Some(headers) = m.get("headers").map_or(Some(BTreeMap::new()), string_map)
         && let Some(oauth) = m.get("oauth").map_or(Some(None), |o| oauth(o).map(Some))
+        && let Some(account) = m.get("account").map_or(Some(None), account)
+        && let Some(profiles) = m.get("profiles").map_or(Some(Vec::new()), profiles)
     {
-        return Some(Transport::Http { url: url.to_owned(), headers, oauth });
+        return Some(Transport::Http { url: url.to_owned(), headers, oauth, account, profiles });
     }
     let command = m.get("command")?.as_str()?;
     let args = m.get("args").map_or(Some(Vec::new()), string_list)?;
@@ -205,6 +244,26 @@ fn server(v: &Value) -> Option<Transport> {
         return None;
     }
     Some(Transport::Stdio { command: command.to_owned(), args, env })
+}
+
+/// An account or profile name: `^[A-Za-z0-9._@+-]{1,64}$`.
+fn is_name(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._@+-".contains(&b))
+}
+
+/// `Some(None)` for `default`, `None` when invalid.
+fn account(v: &Value) -> Option<Option<String>> {
+    let name = v.as_str().filter(|s| is_name(s))?;
+    Some((name != "default").then(|| name.to_owned()))
+}
+
+fn profiles(v: &Value) -> Option<Vec<Profile>> {
+    let profile = |(name, v): (&String, &Value)| {
+        let m = v.as_object().filter(|_| is_name(name))?;
+        let oauth = m.get("oauth").map_or(Some(None), |o| oauth(o).map(Some))?;
+        Some(Profile { name: name.clone(), account: account(m.get("account")?)?, oauth })
+    };
+    v.as_object()?.iter().map(profile).collect()
 }
 
 fn oauth(v: &Value) -> Option<OAuthConfig> {
@@ -267,6 +326,57 @@ mod tests {
         assert!(parse(r#"{ "a": { "url": "https://x", "type": null } }"#).is_err(), "null is not absent");
     }
 
+    /// The one http server in `entry`, as loaded.
+    fn http(entry: &str) -> ServerConfig {
+        let (name, transport) = parse(&format!(r#"{{ "s": {entry} }}"#)).unwrap().remove(0);
+        ServerConfig { name, transport: transport.unwrap(), source: PathBuf::new() }
+    }
+
+    #[test]
+    fn accounts_and_profiles_are_checked_like_the_cli() {
+        let long = "a".repeat(64);
+        for ok in [r#""account": "work""#, r#""account": "a.b_c@d+e-1""#, &format!(r#""account": "{long}""#), r#""profiles": {}"#, r#""profiles": { "p": { "account": "x", "other": 1 } }"#] {
+            assert!(parse(&format!(r#"{{ "s": {{ "url": "https://x", {ok} }} }}"#)).is_ok(), "{ok}");
+        }
+        for bad in [
+            r#""account": """#,
+            r#""account": "a b""#,
+            r#""account": "a\n""#,
+            r#""account": "é""#,
+            r#""account": null"#,
+            &format!(r#""account": "{long}a""#),
+            r#""profiles": []"#,
+            r#""profiles": { "p": {} }"#,
+            r#""profiles": { "p": { "account": "a/b" } }"#,
+            r#""profiles": { "p q": { "account": "x" } }"#,
+            r#""profiles": { "p": { "account": "x", "oauth": { "scope": "s" } } }"#,
+        ] {
+            assert!(parse(&format!(r#"{{ "s": {{ "url": "https://x", {bad} }} }}"#)).is_err(), "{bad}");
+        }
+        assert!(parse(r#"{ "s": { "command": "x", "account": 1 }, "w": { "type": "websocket", "url": "wss://x", "account": 1 } }"#).is_ok(), "only http servers have these fields");
+    }
+
+    #[test]
+    fn logins_are_one_per_account_with_the_servers_own_first() {
+        fn seen(s: &ServerConfig) -> Vec<(Option<&str>, Option<&str>, Vec<&str>)> {
+            s.logins().into_iter().map(|l| (l.account, l.oauth.map(|o| o.client_id.as_str()), l.profiles)).collect()
+        }
+        let plain = http(r#"{ "url": "https://x", "oauth": { "clientId": "own" } }"#);
+        assert_eq!(seen(&plain), [(None, Some("own"), vec![])]);
+        assert_eq!(http(r#"{ "url": "https://x", "account": "default", "oauth": { "clientId": "own" } }"#), plain, "default means no account");
+
+        let s = http(
+            r#"{ "url": "https://x", "account": "work", "oauth": { "clientId": "own" }, "profiles": {
+                "z": { "account": "ro", "oauth": { "clientId": "z-app" } },
+                "same": { "account": "work", "oauth": { "clientId": "ignored" } },
+                "a": { "account": "ro", "oauth": { "clientId": "a-app" } },
+                "base": { "account": "default" }
+            } }"#,
+        );
+        assert_eq!(seen(&s), [(Some("work"), Some("own"), vec!["same"]), (Some("ro"), Some("z-app"), vec!["z", "a"]), (None, Some("own"), vec!["base"])]);
+        assert!(http(r#"{ "url": "https://x", "headers": { "Cookie": "c" }, "account": "work" }"#).logins().is_empty(), "credential header: no OAuth");
+    }
+
     #[test]
     fn parse_errors_name_the_problem() {
         assert!(parse("{ nope").unwrap_err().contains("key must be a string"));
@@ -327,6 +437,8 @@ mod tests {
                 url: "https://x/mcp".into(),
                 headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
                 oauth: None,
+                account: None,
+                profiles: Vec::new(),
             },
             source: PathBuf::new(),
         };

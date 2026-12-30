@@ -63,7 +63,7 @@ vi.mock('@modelcontextprotocol/sdk/client/streamableHttp.js', () => ({
 vi.mock('../src/oauth-store.ts', () => ({
   loadOAuthData: vi.fn().mockResolvedValue(undefined),
   saveOAuthData: vi.fn().mockResolvedValue('/fake/data.json'),
-  withOAuthRefreshLock: vi.fn((_server: string, _url: string, fn: () => Promise<unknown>) => fn()),
+  withOAuthRefreshLock: vi.fn((_server: string, _url: string, _account: string | undefined, fn: () => Promise<unknown>) => fn()),
 }));
 
 describe('MCPClient', () => {

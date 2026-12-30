@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { loadOAuthData, saveOAuthData, withOAuthRefreshLock, type OAuthServerData } from './oauth-store.ts';
+import type { ExtendedServerConfig } from './config.ts';
 import { recordActivity } from './daemon/activity.ts';
 import { getErrorMessage } from './utils/error.ts';
 import { trustSystemCAs } from './utils/system-ca.ts';
@@ -112,9 +113,17 @@ function httpStatusOf(error: unknown): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
-function oauthLoginRequiredMessage(serverName: string): string {
-  return `OAuth login required for "${serverName}". Run: mcpu auth ${serverName}`;
+/** The command that logs in to the server, with the profile that chose its account. */
+function authCommand(serverName: string, profile?: string): string {
+  return `mcpu ${profile ? `--profile ${profile} ` : ''}auth ${serverName}`;
 }
+
+function oauthLoginRequiredMessage(serverName: string, profile?: string): string {
+  return `OAuth login required for "${serverName}". Run: ${authCommand(serverName, profile)}`;
+}
+
+/** What an HTTP server's config says about its login. */
+type LoginConfig = Pick<HttpConfig, 'oauth' | 'account'> & Pick<ExtendedServerConfig, 'profile'>;
 
 class OAuthAuthFlow implements OAuthClientProvider {
   private callbackServer: HttpServer;
@@ -139,20 +148,25 @@ class OAuthAuthFlow implements OAuthClientProvider {
   // Plain fields, not parameter properties: Node's type stripping can't run those.
   private readonly serverName: string;
   private readonly oauthConfig: HttpConfig['oauth'];
+  private readonly account?: string;
+  private readonly profile?: string;
   private readonly serverUrl: string;
   private readonly interactive: boolean;
   private readonly logger?: pino.Logger;
 
   private constructor(
     serverName: string,
-    oauthConfig: HttpConfig['oauth'],
+    config: LoginConfig,
     persistedData: OAuthServerData | undefined,
     serverUrl: string,
     interactive: boolean,
     logger?: pino.Logger
   ) {
     this.serverName = serverName;
+    const oauthConfig = config.oauth;
     this.oauthConfig = oauthConfig;
+    this.account = config.account;
+    this.profile = config.profile;
     this.serverUrl = serverUrl;
     this.interactive = interactive;
     this.logger = logger;
@@ -216,13 +230,13 @@ class OAuthAuthFlow implements OAuthClientProvider {
 
   static async create(
     serverName: string,
-    oauthConfig: HttpConfig['oauth'] | undefined,
+    config: LoginConfig,
     persistedData: OAuthServerData | undefined,
     serverUrl: string,
     interactive: boolean,
     logger?: pino.Logger
   ): Promise<OAuthAuthFlow> {
-    const flow = new OAuthAuthFlow(serverName, oauthConfig, persistedData, serverUrl, interactive, logger);
+    const flow = new OAuthAuthFlow(serverName, config, persistedData, serverUrl, interactive, logger);
     // Only an interactive login needs a callback listener.
     if (interactive) {
       await flow.startCallbackServer();
@@ -245,7 +259,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
 
   /** Pick up what other processes saved: refreshed tokens, a new login or a logout. */
   private async reload(): Promise<void> {
-    const data = await loadOAuthData(this.serverName, this.serverUrl);
+    const data = await loadOAuthData(this.serverName, this.serverUrl, this.account);
     this.savedTokens = data?.tokens;
     this.tokensExpireAt = data?.tokensExpireAt;
     // An interactive login may be using a registration that is not saved yet.
@@ -271,7 +285,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   /** Fetch for the transport. Token refreshes go through the login's refresh lock. */
   readonly fetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     if (init?.body instanceof URLSearchParams && init.body.get('grant_type') === 'refresh_token') {
-      return withOAuthRefreshLock(this.serverName, this.serverUrl, () => this.refresh(url, init));
+      return withOAuthRefreshLock(this.serverName, this.serverUrl, this.account, () => this.refresh(url, init));
     }
     const response = await fetch(url, init);
     if (response.status === 401 || response.status === 403) {
@@ -309,7 +323,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   async saveTokens(tokens: OAuthTokens): Promise<void> {
     // Saving a refresh again, outside the lock, could overwrite a newer one.
     if (this.refreshedAccessTokens.has(tokens.access_token)) return;
-    await withOAuthRefreshLock(this.serverName, this.serverUrl, () => this.persistTokens(tokens));
+    await withOAuthRefreshLock(this.serverName, this.serverUrl, this.account, () => this.persistTokens(tokens));
   }
 
   private async persistTokens(tokens: OAuthTokens): Promise<void> {
@@ -323,7 +337,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
 
   redirectToAuthorization(authorizationUrl: URL): void {
     if (!this.interactive) {
-      throw new Error(oauthLoginRequiredMessage(this.serverName));
+      throw new Error(oauthLoginRequiredMessage(this.serverName, this.profile));
     }
     this.started = true;
     const url = authorizationUrl.toString();
@@ -387,6 +401,7 @@ class OAuthAuthFlow implements OAuthClientProvider {
   getPersistedData(serverUrl: string): Omit<OAuthServerData, 'updatedAt'> {
     return {
       serverUrl,
+      account: this.account,
       clientInformation: this.clientInfo,
       tokens: this.savedTokens,
       tokensExpireAt: this.tokensExpireAt,
@@ -581,6 +596,7 @@ export class MCPClient {
     let transport: Transport;
     let oauthFlow: OAuthAuthFlow | undefined;
     let oauthConfig: HttpConfig['oauth'] | undefined;
+    const oauthProfile = (config as ExtendedServerConfig).profile;
     let serverUrl: string | undefined;
     let makeHttpTransport: (() => StreamableHTTPClientTransport) | undefined;
 
@@ -597,11 +613,11 @@ export class MCPClient {
         const shouldTryOAuth = isHttpConfig(config) && !hasCredentialHeaders(config.headers);
         if (shouldTryOAuth) {
           oauthConfig = config.oauth;
-          const persistedOAuthData = await loadOAuthData(serverName, serverUrl);
+          const persistedOAuthData = await loadOAuthData(serverName, serverUrl, config.account);
           // Outside `mcpu auth`, use OAuth only to send and refresh saved tokens.
           if (interactiveAuth || persistedOAuthData?.tokens) {
             oauthFlow = await OAuthAuthFlow.create(
-              serverName, oauthConfig, persistedOAuthData, serverUrl, interactiveAuth, logger
+              serverName, config, persistedOAuthData, serverUrl, interactiveAuth, logger
             );
           }
         }
@@ -697,7 +713,7 @@ export class MCPClient {
         await oauthFlow.dispose();
         throw new Error(
           `${errorMessage}. OAuth dynamic registration may be forbidden by this server. ` +
-          `Configure "${serverName}.oauth.clientId" (and optional clientSecret) in mcpu config, then retry "mcpu auth ${serverName}".`
+          `Configure "${serverName}.oauth.clientId" (and optional clientSecret) in mcpu config, then retry "${authCommand(serverName, oauthProfile)}".`
         );
       }
 
@@ -720,7 +736,7 @@ export class MCPClient {
           if (message.includes('Client secret is required') && !oauthConfig?.clientSecret) {
             throw new Error(
               `${message}. This OAuth client requires a client secret. ` +
-              `Set "${serverName}.oauth.clientSecret" (and clientId) in mcpu config and retry "mcpu auth ${serverName}".`
+              `Set "${serverName}.oauth.clientSecret" (and clientId) in mcpu config and retry "${authCommand(serverName, oauthProfile)}".`
             );
           }
           if (httpStatusOf(oauthError) === 403 && !oauthConfig?.clientId) {
@@ -744,7 +760,7 @@ export class MCPClient {
           !hasCredentialHeaders(config.headers) &&
           httpStatusOf(error) === 401
         ) {
-          throw new Error(`${errorMessage}. ${oauthLoginRequiredMessage(serverName)}`);
+          throw new Error(`${errorMessage}. ${oauthLoginRequiredMessage(serverName, oauthProfile)}`);
         }
         throw error;
       }

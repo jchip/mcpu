@@ -319,6 +319,42 @@ mcpu add --transport http notion https://mcp.notion.com/mcp
 }
 ```
 
+### Logins, Accounts and Profiles
+
+Run `mcpu auth <server>` once to log in to a remote server with OAuth. Every session and assistant then shares that login.
+
+To give one assistant a different login, such as a read-only one, name an account and a profile on the server:
+
+```json
+{
+  "atlassian": {
+    "url": "https://mcp.example.com/mcp",
+    "profiles": {
+      "codex": {
+        "account": "ro",
+        "oauth": { "clientId": "my-client", "scope": "read" }
+      }
+    }
+  }
+}
+```
+
+Log in once for that profile, then start the assistant's `mcpu-mcp` with it:
+
+```bash
+mcpu --profile codex auth atlassian
+codex mcp add mcpu -- mcpu-mcp --profile codex
+```
+
+- `account` names a separate login. `oauth` is optional and replaces the server's whole `oauth` for that profile.
+- Give each different `oauth` its own account. A saved login only works with the client it was made with.
+- A server without the profile keeps its own login. A profile that no server has is an error.
+- `account` can also sit on the server itself, to change its login for everyone. The name `default` means the shared login.
+- `mcpu auth --list` shows every login. `mcpu auth --logout <server>` clears the account in use. Add `--account <name>` to clear another one.
+- For `mcpu call`, put `--profile` before `call`. After it, `--profile` is an argument of the tool.
+- `mcpu-daemon` has no `--profile`. It uses each server's own `account`.
+- Profiles prevent mistakes. They are not a security boundary, because any program you run can read the saved logins.
+
 ### Auto-Save Large Responses
 
 Large MCP tool responses can consume valuable context. MCPU can auto-save responses exceeding a threshold to files, returning a truncated preview with a file path for the agent to explore.
@@ -612,6 +648,7 @@ grep '"level":"error"' ~/.local/share/mcpu/logs/*.log | jq .
   - For `call` command: Returns full MCP response structure instead of unwrapped content
   - For `info` command: Returns complete raw schema with all metadata
 - `--config <file>` - Use specific config file
+- `--profile <name>` - Use the server logins listed under this profile (also on `mcpu-mcp`)
 - `--verbose` - Detailed logging
 - `--no-cache` - Skip cache
 

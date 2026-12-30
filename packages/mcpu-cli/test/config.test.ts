@@ -41,6 +41,51 @@ describe('ConfigDiscovery', () => {
     }
   });
 
+  describe('accounts and profiles', () => {
+    const url = 'https://a.test/mcp';
+    const load = async (config: unknown, profile?: string) => {
+      const configFile = join(testDir, 'accounts.json');
+      await writeFile(configFile, JSON.stringify(config));
+      return new ConfigDiscovery({ configFile, profile }).loadConfigs();
+    };
+    const oauth = { clientId: 'main', scope: 'write' };
+    const config = {
+      a: { url, account: 'work', oauth, profiles: { codex: { account: 'ro', oauth: { clientId: 'ro' } }, ci: { account: 'bot' } } },
+      b: { url, account: 'default', profiles: { ci: { account: 'default' } } },
+      c: { command: 'x' },
+    };
+
+    it('uses the server account without a profile', async () => {
+      expect(Object.fromEntries(await load(config))).toEqual({
+        a: { url, account: 'work', oauth }, b: { url }, c: { command: 'x' },
+      });
+    });
+
+    it('replaces account and oauth on the servers that list the profile', async () => {
+      const codex = await load(config, 'codex');
+      expect(codex.get('a')).toEqual({ url, account: 'ro', oauth: { clientId: 'ro' }, profile: 'codex' });
+      expect(codex.get('b')).toEqual({ url });
+      const ci = await load(config, 'ci');
+      expect(ci.get('a')).toEqual({ url, account: 'bot', oauth, profile: 'ci' });
+      expect(ci.get('b')).toEqual({ url, profile: 'ci' });
+    });
+
+    it('rejects a profile no server has', async () => {
+      await expect(load(config, 'codx')).rejects.toThrow('Profile "codx" not found in mcpu config. Profiles: ci, codex');
+      await expect(load(config, 'constructor')).rejects.toThrow('not found');
+      await expect(load({ c: { command: 'x' } }, 'codex')).rejects.toThrow('No server has profiles.');
+    });
+
+    it('rejects bad names and a profile without an account', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      for (const bad of [{ account: 'a b' }, { account: '' }, { profiles: { 'x y': { account: 'z' } } }, { profiles: { x: {} } }]) {
+        expect((await load({ a: { url, ...bad } })).size).toBe(0);
+      }
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
   describe('loadConfigs', () => {
     it('should load config from explicit config file', async () => {
       const configPath = join(testDir, 'test-config.json');

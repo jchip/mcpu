@@ -28,7 +28,8 @@ vi.mock('../../src/client.js', () => ({
 }));
 
 // Mock SchemaCache
-vi.mock('../../src/cache.js', () => ({
+vi.mock('../../src/cache.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/cache.js')>()),
   SchemaCache: vi.fn().mockImplementation(() => ({
     get: vi.fn().mockResolvedValue([{
       name: 'test_tool',

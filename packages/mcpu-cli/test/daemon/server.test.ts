@@ -116,7 +116,8 @@ vi.mock('../../src/client.js', () => ({
 }));
 
 // Mock SchemaCache for /cli endpoint tests
-vi.mock('../../src/cache.js', () => ({
+vi.mock('../../src/cache.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/cache.js')>()),
   SchemaCache: vi.fn().mockImplementation(() => ({
     get: vi.fn().mockResolvedValue([{
       name: 'test_tool',
@@ -1015,7 +1016,7 @@ describe('Daemon Server', () => {
 
       expect(response.body.data).toEqual(result);
       expect(pool.disconnect).toHaveBeenCalledWith('remote', '2');
-      expect(authMocks.logout).toHaveBeenCalledWith('remote');
+      expect(authMocks.logout).toHaveBeenCalledWith('remote', undefined);
     });
   });
 

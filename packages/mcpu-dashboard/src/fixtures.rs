@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::cli::{Fail, Limit, Output, Runner};
 use crate::format::{iso, now_ms};
+use crate::oauth::store::account_key;
 use crate::oauth::{Auth, LoginReq};
 use crate::probe::{Probe, Prober};
 use crate::settings::Settings;
@@ -27,6 +28,19 @@ const USER_CONFIG: &str = r#"{
   "notion": { "url": "https://mcp.notion.com/mcp" },
   "staging": { "url": "https://mcp.staging.example/mcp" },
   "atlassian": { "url": "https://mcp.atlassian.com/v1/mcp" }
+}"#;
+
+const ACCOUNTS_CONFIG: &str = r#"{
+  "atlassian": {
+    "url": "https://mcp.atlassian.com/v1/mcp",
+    "account": "work",
+    "profiles": {
+      "codex": { "account": "ro", "oauth": { "clientId": "ro-app", "scope": "read" } },
+      "ci": { "account": "ro" },
+      "bot": { "account": "bot" }
+    }
+  },
+  "notion": { "url": "https://mcp.notion.com/mcp" }
 }"#;
 
 /// Writes through a temp file, so parallel tests never see a torn file.
@@ -250,6 +264,25 @@ impl State {
     /// The fixture home with fakes; jobs run inline so a headless frame shows data.
     pub fn with_fixtures() -> State {
         State::with_runner(Box::new(FakeCli))
+    }
+
+    /// Like the fixture home, with one server that has several accounts: `work` logged in,
+    /// `ro` expired and also left under an old URL, `bot` logged out, and `old` no longer used.
+    pub fn with_accounts() -> State {
+        let paths = Paths::for_home(normalize(&std::env::temp_dir().join("mcpu-dash-fixture").join("accounts")));
+        put(&paths.user_config(), ACCOUNTS_CONFIG);
+        let url = "https://mcp.atlassian.com/v1/mcp";
+        let entry = |url: &str, account: &str, expires_in_min: i64| {
+            let expires = iso(now_ms().saturating_add_signed(expires_in_min * 60_000));
+            (account_key("atlassian", url, Some(account)), json!({ "server": "atlassian", "serverUrl": url, "account": account, "loggedIn": true, "tokensExpireAt": expires, "updatedAt": expires }))
+        };
+        let servers: serde_json::Map<_, _> =
+            [entry(url, "work", 180), entry(url, "ro", -10), entry("https://mcp.atlassian.example/old", "ro", 180), entry(url, "old", 180)].into_iter().collect();
+        put(&paths.config_home.join("mcpu/oauth.json"), &json!({ "version": 1, "servers": servers }).to_string());
+        let services = Services { runner: Box::new(FakeCli), auth: Box::new(FakeAuth), prober: Box::new(FakeProber), open: Box::new(|_| Ok(())) };
+        let mut s = State::new(services, paths, Settings::default(), None);
+        s.run_inline();
+        s
     }
 
     /// A home of its own with the fixture fakes and `config` as the user config, for tests

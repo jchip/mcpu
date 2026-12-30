@@ -40,7 +40,7 @@ $B --scene tools --theme dark --snap tools.png --settle
 ```
 
 Scenes: `servers`, `servers-revealed`, `servers-login`, `servers-copied`, `servers-edit-add`, `servers-edit`, `servers-edit-json`, `servers-edit-error`, `servers-delete`, `servers-notice`, `configs-project`, `configs-add-error`, `settings`,
-`servers-auto-refresh`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
+`servers-auto-refresh`, `servers-accounts`, `tools`, `tools-multiline`, `tools-json`, `tools-json-note`, `tools-jira-missing`, `tools-markdown`, `tools-code`, `tools-code-execute`, `tools-error`, `activity`, `activity-errors`.
 
 To drive the real app, add `--realtime` and a `--script` of taps by element key:
 
@@ -76,14 +76,15 @@ The sidebar has the views on top and the config picker below. It lists mcpu conf
 - Header and env values are masked by default. **Show secrets** reveals them.
 - HTTP servers get OAuth controls unless they set a credential header (`authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, `x-auth-token`, `x-access-token`). Websocket and stdio servers have none.
 - Status comes from `oauth.json`, re-read when it changes. Login is cancellable and shows the authorization URL while it waits.
+- A server with `account` or `profiles` shows its account's name. Each other account its profiles use gets a row with the profile names, status and its own controls. Status filters match when any of the logins does.
 - A server not logged in gets an auth probe off the UI thread, cached per URL for the session. It GETs RFC 9728 resource metadata (path-aware, then root). Without it, it POSTs an unauthenticated `initialize` with a 5 s limit and reads only the status.
 - Probe results: metadata or a 401 shows **Log in**; a 2xx shows **No login needed**; a network error shows **Unreachable** with **Retry** and still offers **Log in**. Other statuses offer **Log in**. Probes never send stored tokens or configured headers.
 
 ### Editing servers
 
 - **Add server** opens a form: name, transport (stdio, http or websocket), and that transport's fields. Env and headers are rows to add and remove. Http servers can set a fixed OAuth client.
-- **Edit** opens the same form on an entry, rename included. **JSON** edits the entry as the file holds it. Fields the form does not show are kept.
-- A rename moves the server's OAuth logins, one per saved URL, and their auto-refresh choices to the new name. A login the new name already has is kept.
+- **Edit** opens the same form on an entry, rename included. **JSON** edits the entry as the file holds it. Fields the form does not show, such as `account` and `profiles`, are kept.
+- A rename moves the server's OAuth logins, one per saved URL and account, and their auto-refresh choices to the new name. A login the new name already has is kept.
 - A new server goes to the user config (`$XDG_CONFIG_HOME/mcpu/config.json`) unless another file of the active config is picked. An edit or delete writes the file the entry came from.
 - **Delete** asks first. It does not touch the server's OAuth login.
 - Each save checks the entry the way loading does, and writes nothing when it fails.
@@ -124,8 +125,9 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 - Client: configured `oauth.clientId`, else the hosted `https://mcpu.pages.dev/oauth/client.json` when the server sets `client_id_metadata_document_supported` and the redirect is the default, else a saved registration for the same issuer and redirect, else RFC 7591 registration.
 - PKCE S256, `state`, `resource` (the server URL without fragment), redirect `http://127.0.0.1:47613/callback` unless configured. The loopback listener binds before the browser opens.
 - Scope: configured, else the server's advertised scopes, else none.
-- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. It clears every entry with the server's name, whatever the URL, as the CLI does.
-- A login saved under a URL the config no longer uses shows on the server's card as stale, with **Log out**.
+- **Refresh** shows when tokens expired. **Log out** revokes (RFC 7009) when the server has a revocation endpoint, then clears the entry. It clears every entry with the server's name and the same account, whatever the URL, as the CLI does. Other accounts stay logged in.
+- A login saved under a URL the config no longer uses shows on the server's card as stale, with **Log out**. So does a login of an account the config no longer uses.
+- A server has one login per account: its own, then each account its `profiles` name. The first use of an account, in that order, decides its `oauth` client.
 - **Refresh logins automatically** (Settings, `autoRefresh`, on by default) refreshes a login within 5 minutes of expiry, or once expired, while the dashboard runs. Each logged-in server card has its own switch, saved by store key in `autoRefreshServers`; it overrides the default.
 - An automatic refresh reads the entry again under the store lock first, so a refresh the CLI already did (with a rotated refresh token) is not repeated. One refresh runs per login at a time, at most one a minute. After a failure it waits 5 minutes and shows the error on the card instead of a notice.
 - After login, refresh and logout, each live daemon in `$XDG_DATA_HOME/mcpu/daemon.*.json` gets `POST /api/daemon/_reload`. Failures are ignored.
@@ -133,7 +135,7 @@ Native Rust, following the shared contract in `notes/dashboard-plan.md`. The CLI
 
 ### Store
 
-- `$XDG_CONFIG_HOME/mcpu/oauth.json`: non-secret state per `<server>@<normalizedUrl>`.
+- `$XDG_CONFIG_HOME/mcpu/oauth.json`: non-secret state per `<server>@<normalizedUrl>`, or `<server>@<normalizedUrl> <account>` for a named account.
 - `$XDG_CONFIG_HOME/mcpu/oauth-secrets.json`: `{ tokens, clientSecret? }` per key. A file with group or other access is refused with a `chmod 600` hint.
 - Both are 0600 in a 0700 dir, written atomically (temp file and rename), one entry at a time. Malformed files read as empty, like the CLI.
 - URLs are normalized like WHATWG `new URL(u).toString()` through the `url` crate.

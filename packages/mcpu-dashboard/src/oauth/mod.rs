@@ -19,7 +19,7 @@ use url::Url;
 use crate::config::OAuthConfig;
 use crate::format::{iso, now_ms, parse_iso};
 use crate::net::{Http, Resp};
-use store::{Meta, Secret, Store, entry_key, normalize_url};
+use store::{Meta, Secret, Store, account_key, normalize_url};
 
 pub const DEFAULT_REDIRECT_URI: &str = "http://127.0.0.1:47613/callback";
 /// Hosted client ID metadata document; its redirect_uris list [`DEFAULT_REDIRECT_URI`].
@@ -31,12 +31,14 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub struct LoginReq {
     pub server: String,
     pub url: String,
+    /// `None` is the default account.
+    pub account: Option<String>,
     pub oauth: Option<OAuthConfig>,
 }
 
 impl LoginReq {
     pub fn key(&self) -> String {
-        entry_key(&self.server, &self.url)
+        account_key(&self.server, &self.url, self.account.as_deref())
     }
 }
 
@@ -472,6 +474,7 @@ impl OAuth {
         let meta = Meta {
             server: req.server.clone(),
             server_url: normalize_url(&req.url),
+            account: req.account.clone(),
             client_id: Some(client.id.clone()),
             client_id_issued_at: client.issued_at,
             token_endpoint_auth_method: Some(client.method.clone()),
@@ -607,14 +610,14 @@ impl Auth for OAuth {
         }
     }
 
-    /// Clears every entry with the server's name, whatever its URL, so a login saved before
-    /// a URL change is not left behind (the store contract, as in the CLI).
+    /// Clears every entry with the server's name and the same account, whatever its URL, so a
+    /// login saved before a URL change is not left behind (the store contract, as in the CLI).
     fn logout(&self, req: &LoginReq) -> Result<(), String> {
         let mut list = self.store.list()?;
         let mut entries = vec![(req.key(), req.clone(), list.remove(&req.key()))];
-        for (key, meta) in list.into_iter().filter(|(_, m)| m.server == req.server) {
+        for (key, meta) in list.into_iter().filter(|(_, m)| m.server == req.server && m.account == req.account) {
             // Revoked with the entry's own client, as the CLI does.
-            let other = LoginReq { server: req.server.clone(), url: meta.server_url.clone(), oauth: None };
+            let other = LoginReq { server: req.server.clone(), url: meta.server_url.clone(), account: meta.account.clone(), oauth: None };
             entries.push((key, other, Some(meta)));
         }
         for (key, req, meta) in entries {
